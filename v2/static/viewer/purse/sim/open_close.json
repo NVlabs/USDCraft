@@ -1,0 +1,233 @@
+{
+ "format": "usdcraft.sim_playback.v1",
+ "scenario": "open_close",
+ "probe": {
+  "id": "open_close",
+  "title": "open_close",
+  "applies_to": "requested",
+  "duration_s": 8.0,
+  "params": {
+   "settle_s": 1.0,
+   "travel_share": 0.8,
+   "free_travel_m": 0.1,
+   "move_s": 2.0,
+   "hold_s": 1.0
+  },
+  "repeats": 1,
+  "steps": 960,
+  "dt_s": 0.008333333333333333,
+  "substeps": 1
+ },
+ "status": "completed",
+ "failure": null,
+ "versions": {
+  "isaacsim": "6.2.0.0",
+  "isaaclab": "44.0.1",
+  "isaaclab_physx": "11.0.1",
+  "warp-lang": "1.17.0",
+  "torch": "2.11.0+cu128"
+ },
+ "grip_target": "/Asset/Links/upper_jaw",
+ "observations": {
+  "simulated_s": 8.0,
+  "samples": 241,
+  "max_speed_m_s": 0.12652014195919037,
+  "final_speed_m_s": 1.0655974594893453e-05,
+  "rest_speed_definition_m_s": 0.01,
+  "settle_time_s": 4.266666666666667,
+  "runaway_speed_definition_m_s": 50.0,
+  "runaway": false,
+  "handling_speed_max_m_s": 0.15414209933286627,
+  "handling_speed_max_after_settle_m_s": 0.15414209933286627,
+  "handling_over_cap_longest_s": 0.0,
+  "handling_over_cap": false,
+  "last_second_com_drift_mm_s": 8.135553283822846e-06,
+  "min_height_m": 0.0010999977821484208,
+  "ground_penetration_max_mm": 0.0,
+  "ground_penetration_final_mm": 0.0,
+  "ground_penetration_after_settle_peak_mm": 0.0,
+  "ground_penetration_after_settle_mm": 0.0,
+  "body_energy_rise_j": 4.0686508932929934e-05,
+  "body_energy_rise_j_per_kg": 0.0013127458555136137,
+  "body_energy_definition": "translational kinetic + gravitational, rigid bodies",
+  "joint_separation_max_mm": 1.526323277776609e-05,
+  "joint_separation_final_mm": 4.708668829002959e-07,
+  "joint_separation_worst": "/Asset/Joints/frame_pin",
+  "joint_opening_max_mm": 1.478037466919547e-05,
+  "joint_opening_worst": "/Asset/Joints/frame_pin",
+  "part_displacement_reference": "/Asset/Links/lower_jaw",
+  "part_displacement_max_mm": 1.5160944848373712e-05,
+  "part_displacement_final_mm": 9.331397911231078e-07,
+  "part_displacement_worst": "/Asset/Links/upper_jaw",
+  "asset_mass_kg": 0.03889143746346235,
+  "attachment_separation_max_mm": 0.00011025610998586372,
+  "daily_action": "\u5f00\u5408",
+  "commanded_grip_travel_m": 0.027550870106688587,
+  "operated_joint_travel": 0.9182652891305594,
+  "operated_part_relative_travel_m": 0.014598353192691793,
+  "operated_reach_share": 0.9981144447071298,
+  "base_travel_max_m": 0.0,
+  "operated_final_relative_m": 2.735316816967426e-07,
+  "operated_final_share": 2.4529170964935633e-10,
+  "joint_kind": "rotate",
+  "asset_movable_joints": 1,
+  "joint_separation_max_mm_during_action": 1.526323277776609e-05,
+  "rigid_penetration_share_max": 0.0,
+  "rigid_penetration_share_peak": 0.0,
+  "rigid_penetration_worst": null,
+  "rigid_penetration_share_final": 0.0,
+  "self_intersection_share_max": 0.0,
+  "self_intersection_share_peak": 0.0,
+  "self_intersection_share_final": 0.0
+ },
+ "placement": {
+  "translation_m": [
+   0.0,
+   0.10676057116031942,
+   0.002339876909001307
+  ],
+  "orientation_xyzw": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "table": {
+  "center_m": [
+   0.0,
+   -0.10676057116031942,
+   -0.002339876909001307
+  ],
+  "normal": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "size_m": 2.0
+ },
+ "frame_count": 241,
+ "duration_s": 8.0,
+ "fps": 30.000000000000107,
+ "source_sample_hz": 30.000000000000107,
+ "frames": {
+  "offset": 0,
+  "dtype": "float32",
+  "shape": [
+   241
+  ]
+ },
+ "bodies": [
+  {
+   "path": "Links/lower_jaw",
+   "name": "lower_jaw",
+   "position": {
+    "offset": 964,
+    "dtype": "float32",
+    "shape": [
+     241,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 3856,
+    "dtype": "float32",
+    "shape": [
+     241,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/upper_jaw",
+   "name": "upper_jaw",
+   "position": {
+    "offset": 7712,
+    "dtype": "float32",
+    "shape": [
+     241,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 10604,
+    "dtype": "float32",
+    "shape": [
+     241,
+     4
+    ]
+   }
+  }
+ ],
+ "deformables": [
+  {
+   "path": "Links/pocket",
+   "name": "pocket",
+   "kind": "surface",
+   "node_count": 1377,
+   "nodes": {
+    "offset": 14460,
+    "dtype": "int16",
+    "shape": [
+     241,
+     1377,
+     3
+    ],
+    "origin": [
+     -0.05040687322616577,
+     -0.05050513372659979,
+     -0.001239879126852886
+    ],
+    "scale": [
+     1.541056482687924e-06,
+     1.1063743829836316e-06,
+     4.656321026505797e-07
+    ]
+   },
+   "meshes": [
+    {
+     "path": "",
+     "point_count": 1377,
+     "follow": "offset",
+     "rest_points": {
+      "offset": 2005604,
+      "dtype": "float32",
+      "shape": [
+       1377,
+       3
+      ]
+     },
+     "indices": {
+      "offset": 2022128,
+      "dtype": "uint32",
+      "shape": [
+       1377,
+       4
+      ]
+     },
+     "weights": {
+      "offset": 2044160,
+      "dtype": "float32",
+      "shape": [
+       1377,
+       4
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "liquids": [],
+ "grip": {
+  "position": {
+   "offset": 2066192,
+   "dtype": "float32",
+   "shape": [
+    241,
+    3
+   ]
+  }
+ },
+ "bin_bytes": 2069084,
+ "props": []
+}

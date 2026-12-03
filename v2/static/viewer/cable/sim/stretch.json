@@ -1,0 +1,1443 @@
+{
+ "format": "usdcraft.sim_playback.v1",
+ "scenario": "stretch",
+ "probe": {
+  "id": "stretch",
+  "title": "stretch",
+  "applies_to": "requested",
+  "duration_s": 7.0,
+  "params": {
+   "settle_s": 1.0,
+   "stretch_share": 0.3,
+   "move_s": 1.0,
+   "hold_s": 1.5
+  },
+  "repeats": 1,
+  "steps": 840,
+  "dt_s": 0.008333333333333333,
+  "substeps": 1
+ },
+ "status": "completed",
+ "failure": null,
+ "versions": {
+  "isaacsim": "6.2.0.0",
+  "isaaclab": "44.0.1",
+  "isaaclab_physx": "11.0.1",
+  "warp-lang": "1.17.0",
+  "torch": "2.11.0+cu128"
+ },
+ "grip_target": "/Asset/Links/coil_segment_063",
+ "observations": {
+  "simulated_s": 7.0,
+  "samples": 211,
+  "max_speed_m_s": 0.15487775436534232,
+  "final_speed_m_s": 0.0005010355145501397,
+  "rest_speed_definition_m_s": 0.01,
+  "settle_time_s": 4.066666666666666,
+  "runaway_speed_definition_m_s": 50.0,
+  "runaway": false,
+  "handling_speed_max_m_s": 0.12752718285826303,
+  "handling_speed_max_after_settle_m_s": 0.12752718285826303,
+  "handling_over_cap_longest_s": 0.0,
+  "handling_over_cap": false,
+  "last_second_com_drift_mm_s": 0.013240165135147261,
+  "min_height_m": -1.3693110526014074e-05,
+  "ground_penetration_max_mm": 0.013693110526014074,
+  "ground_penetration_final_mm": 0.004040476578862063,
+  "ground_penetration_after_settle_peak_mm": 0.013693110526014074,
+  "ground_penetration_after_settle_mm": 0.006780169972082917,
+  "body_energy_rise_j": 0.0,
+  "body_energy_rise_j_per_kg": 0.0,
+  "body_energy_definition": "translational kinetic + gravitational, rigid bodies",
+  "joint_separation_max_mm": 2.354507487043327e-05,
+  "joint_separation_final_mm": 1.102718555619783e-05,
+  "joint_separation_worst": "/Asset/Joints/coil_bend_000",
+  "joint_opening_max_mm": 1.8931019299476566e-05,
+  "joint_opening_worst": "/Asset/Joints/coil_bend_064",
+  "part_displacement_reference": "/Asset/Links/near",
+  "part_displacement_max_mm": 61.2743762483255,
+  "part_displacement_final_mm": 2.4423270484971646,
+  "part_displacement_worst": "/Asset/Links/coil_segment_058",
+  "asset_mass_kg": 0.028046563355019316,
+  "daily_action": "\u62c9\u5f00",
+  "stretch_length_before_mm": 209.94543295001915,
+  "stretch_length_held_mm": 271.15996402971933,
+  "stretch_length_final_mm": 211.26275974153964,
+  "stretch_share": 0.29157353041479706,
+  "stretch_kept_share": 0.021519837990841315,
+  "stretch_pinned_drift_mm": 30.616229075728945
+ },
+ "placement": {
+  "translation_m": [
+   -0.12000478988869376,
+   0.09999123284124074,
+   0.0016167600266165532
+  ],
+  "orientation_xyzw": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "table": {
+  "center_m": [
+   0.12000478988869376,
+   -0.09999123284124074,
+   -0.0016167600266165532
+  ],
+  "normal": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "size_m": 2.0
+ },
+ "frame_count": 211,
+ "duration_s": 7.0,
+ "fps": 30.000000000000107,
+ "source_sample_hz": 30.000000000000107,
+ "frames": {
+  "offset": 0,
+  "dtype": "float32",
+  "shape": [
+   211
+  ]
+ },
+ "bodies": [
+  {
+   "path": "Links/near",
+   "name": "near",
+   "position": {
+    "offset": 844,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 3376,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_000",
+   "name": "coil_segment_000",
+   "position": {
+    "offset": 6752,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 9284,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_001",
+   "name": "coil_segment_001",
+   "position": {
+    "offset": 12660,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 15192,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_002",
+   "name": "coil_segment_002",
+   "position": {
+    "offset": 18568,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 21100,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_003",
+   "name": "coil_segment_003",
+   "position": {
+    "offset": 24476,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 27008,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_004",
+   "name": "coil_segment_004",
+   "position": {
+    "offset": 30384,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 32916,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_005",
+   "name": "coil_segment_005",
+   "position": {
+    "offset": 36292,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 38824,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_006",
+   "name": "coil_segment_006",
+   "position": {
+    "offset": 42200,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 44732,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_007",
+   "name": "coil_segment_007",
+   "position": {
+    "offset": 48108,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 50640,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_008",
+   "name": "coil_segment_008",
+   "position": {
+    "offset": 54016,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 56548,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_009",
+   "name": "coil_segment_009",
+   "position": {
+    "offset": 59924,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 62456,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_010",
+   "name": "coil_segment_010",
+   "position": {
+    "offset": 65832,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 68364,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_011",
+   "name": "coil_segment_011",
+   "position": {
+    "offset": 71740,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 74272,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_012",
+   "name": "coil_segment_012",
+   "position": {
+    "offset": 77648,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 80180,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_013",
+   "name": "coil_segment_013",
+   "position": {
+    "offset": 83556,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 86088,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_014",
+   "name": "coil_segment_014",
+   "position": {
+    "offset": 89464,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 91996,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_015",
+   "name": "coil_segment_015",
+   "position": {
+    "offset": 95372,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 97904,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_016",
+   "name": "coil_segment_016",
+   "position": {
+    "offset": 101280,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 103812,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_017",
+   "name": "coil_segment_017",
+   "position": {
+    "offset": 107188,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 109720,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_018",
+   "name": "coil_segment_018",
+   "position": {
+    "offset": 113096,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 115628,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_019",
+   "name": "coil_segment_019",
+   "position": {
+    "offset": 119004,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 121536,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_020",
+   "name": "coil_segment_020",
+   "position": {
+    "offset": 124912,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 127444,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_021",
+   "name": "coil_segment_021",
+   "position": {
+    "offset": 130820,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 133352,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_022",
+   "name": "coil_segment_022",
+   "position": {
+    "offset": 136728,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 139260,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_023",
+   "name": "coil_segment_023",
+   "position": {
+    "offset": 142636,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 145168,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_024",
+   "name": "coil_segment_024",
+   "position": {
+    "offset": 148544,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 151076,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_025",
+   "name": "coil_segment_025",
+   "position": {
+    "offset": 154452,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 156984,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_026",
+   "name": "coil_segment_026",
+   "position": {
+    "offset": 160360,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 162892,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_027",
+   "name": "coil_segment_027",
+   "position": {
+    "offset": 166268,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 168800,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_028",
+   "name": "coil_segment_028",
+   "position": {
+    "offset": 172176,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 174708,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_029",
+   "name": "coil_segment_029",
+   "position": {
+    "offset": 178084,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 180616,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_030",
+   "name": "coil_segment_030",
+   "position": {
+    "offset": 183992,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 186524,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_031",
+   "name": "coil_segment_031",
+   "position": {
+    "offset": 189900,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 192432,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_032",
+   "name": "coil_segment_032",
+   "position": {
+    "offset": 195808,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 198340,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_033",
+   "name": "coil_segment_033",
+   "position": {
+    "offset": 201716,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 204248,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_034",
+   "name": "coil_segment_034",
+   "position": {
+    "offset": 207624,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 210156,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_035",
+   "name": "coil_segment_035",
+   "position": {
+    "offset": 213532,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 216064,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_036",
+   "name": "coil_segment_036",
+   "position": {
+    "offset": 219440,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 221972,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_037",
+   "name": "coil_segment_037",
+   "position": {
+    "offset": 225348,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 227880,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_038",
+   "name": "coil_segment_038",
+   "position": {
+    "offset": 231256,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 233788,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_039",
+   "name": "coil_segment_039",
+   "position": {
+    "offset": 237164,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 239696,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_040",
+   "name": "coil_segment_040",
+   "position": {
+    "offset": 243072,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 245604,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_041",
+   "name": "coil_segment_041",
+   "position": {
+    "offset": 248980,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 251512,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_042",
+   "name": "coil_segment_042",
+   "position": {
+    "offset": 254888,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 257420,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_043",
+   "name": "coil_segment_043",
+   "position": {
+    "offset": 260796,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 263328,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_044",
+   "name": "coil_segment_044",
+   "position": {
+    "offset": 266704,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 269236,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_045",
+   "name": "coil_segment_045",
+   "position": {
+    "offset": 272612,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 275144,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_046",
+   "name": "coil_segment_046",
+   "position": {
+    "offset": 278520,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 281052,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_047",
+   "name": "coil_segment_047",
+   "position": {
+    "offset": 284428,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 286960,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_048",
+   "name": "coil_segment_048",
+   "position": {
+    "offset": 290336,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 292868,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_049",
+   "name": "coil_segment_049",
+   "position": {
+    "offset": 296244,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 298776,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_050",
+   "name": "coil_segment_050",
+   "position": {
+    "offset": 302152,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 304684,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_051",
+   "name": "coil_segment_051",
+   "position": {
+    "offset": 308060,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 310592,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_052",
+   "name": "coil_segment_052",
+   "position": {
+    "offset": 313968,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 316500,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_053",
+   "name": "coil_segment_053",
+   "position": {
+    "offset": 319876,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 322408,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_054",
+   "name": "coil_segment_054",
+   "position": {
+    "offset": 325784,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 328316,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_055",
+   "name": "coil_segment_055",
+   "position": {
+    "offset": 331692,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 334224,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_056",
+   "name": "coil_segment_056",
+   "position": {
+    "offset": 337600,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 340132,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_057",
+   "name": "coil_segment_057",
+   "position": {
+    "offset": 343508,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 346040,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_058",
+   "name": "coil_segment_058",
+   "position": {
+    "offset": 349416,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 351948,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_059",
+   "name": "coil_segment_059",
+   "position": {
+    "offset": 355324,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 357856,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_060",
+   "name": "coil_segment_060",
+   "position": {
+    "offset": 361232,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 363764,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_061",
+   "name": "coil_segment_061",
+   "position": {
+    "offset": 367140,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 369672,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_062",
+   "name": "coil_segment_062",
+   "position": {
+    "offset": 373048,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 375580,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/coil_segment_063",
+   "name": "coil_segment_063",
+   "position": {
+    "offset": 378956,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 381488,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/far",
+   "name": "far",
+   "position": {
+    "offset": 384864,
+    "dtype": "float32",
+    "shape": [
+     211,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 387396,
+    "dtype": "float32",
+    "shape": [
+     211,
+     4
+    ]
+   }
+  }
+ ],
+ "deformables": [],
+ "liquids": [],
+ "grip": {
+  "position": {
+   "offset": 390772,
+   "dtype": "float32",
+   "shape": [
+    211,
+    3
+   ]
+  }
+ },
+ "bin_bytes": 393304,
+ "props": []
+}

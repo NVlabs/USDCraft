@@ -1,0 +1,318 @@
+{
+ "format": "usdcraft.sim_playback.v1",
+ "scenario": "liquid_carry_pour",
+ "probe": {
+  "id": "liquid_carry_pour",
+  "title": "liquid_carry_pour",
+  "applies_to": "liquid",
+  "duration_s": 12.5,
+  "params": {
+   "settle_s": 1.5,
+   "clearance_m": 0.0005,
+   "lift_m": 0.12,
+   "lift_s": 1.0,
+   "slide_start_s": 0.7,
+   "slide_s": 1.3,
+   "swirl_s": 2.0,
+   "swirl_radius_m": 0.015,
+   "swirl_hz": 1.0,
+   "swirl_ramp_s": 0.25,
+   "hold_s": 0.5,
+   "tilt_deg": 115.0,
+   "tilt_s": 2.0,
+   "phases_s": {
+    "settle": 1.5,
+    "held": 6.0,
+    "pour": 12.5
+   },
+   "container_margin_m": 0.003,
+   "liquid_sample_hz": 10.0,
+   "tray_gap_m": 0.02,
+   "tray_size_m": [
+    0.45,
+    0.5
+   ],
+   "tray_wall_m": 0.05,
+   "tray_sheet_m": 0.004,
+   "copy_spacing_min_m": 0.6,
+   "copy_spacing_per_size": 3.0
+  },
+  "repeats": 1,
+  "steps": 1500,
+  "dt_s": 0.008333333333333333,
+  "substeps": 1
+ },
+ "status": "completed",
+ "failure": null,
+ "versions": {
+  "isaacsim": "6.2.0.0",
+  "isaaclab": "44.0.1",
+  "isaaclab_physx": "11.0.1",
+  "warp-lang": "1.17.0",
+  "torch": "2.11.0+cu128"
+ },
+ "grip_target": null,
+ "observations": {
+  "simulated_s": 12.5,
+  "samples": 376,
+  "max_speed_m_s": 0.1740464080336673,
+  "final_speed_m_s": 0.026064728398523803,
+  "rest_speed_definition_m_s": 0.01,
+  "settle_time_s": null,
+  "runaway_speed_definition_m_s": 50.0,
+  "runaway": false,
+  "handling_speed_max_m_s": 0.22098445935814848,
+  "handling_speed_max_after_settle_m_s": 0.22098445935814848,
+  "handling_over_cap_longest_s": 0.0,
+  "handling_over_cap": false,
+  "last_second_com_drift_mm_s": 0.16787983174681018,
+  "min_height_m": 2.709649862475753e-07,
+  "ground_penetration_max_mm": 0.0,
+  "ground_penetration_final_mm": 0.0,
+  "ground_penetration_after_settle_peak_mm": 0.0,
+  "ground_penetration_after_settle_mm": 0.0,
+  "body_energy_rise_j": 1.2880401447250074,
+  "body_energy_rise_j_per_kg": 1.9318765331379688,
+  "body_energy_definition": "translational kinetic + gravitational, rigid bodies",
+  "joint_separation_max_mm": 6.295335417199305e-05,
+  "joint_separation_final_mm": 1.427836017837727e-05,
+  "joint_separation_worst": "/Asset/Joints/pin",
+  "joint_opening_max_mm": 4.303694025870577e-05,
+  "joint_opening_worst": "/Asset/Joints/pin",
+  "part_displacement_reference": "/Asset/Links/pot",
+  "part_displacement_max_mm": 7.803356473741561e-05,
+  "part_displacement_final_mm": 8.227822238462246e-06,
+  "part_displacement_worst": "/Asset/Links/cover",
+  "asset_mass_kg": 0.6667300537228584,
+  "liquid_container_margin_m": 0.003,
+  "settle_leak_B_rest": 0.0,
+  "held_leak": 0.0,
+  "settle_leak": 0.0,
+  "pour_in_tray": 0.8845010615711253,
+  "pour_left_in_container": 0.11464968152866242
+ },
+ "placement": {
+  "translation_m": [
+   -0.004465997219085693,
+   0.09876200035214425,
+   0.0005700000018696301
+  ],
+  "orientation_xyzw": [
+   0.0,
+   0.0,
+   -0.0,
+   1.0
+  ]
+ },
+ "table": {
+  "center_m": [
+   0.004465997219085693,
+   -0.09876200035214425,
+   -0.0005700000018696301
+  ],
+  "normal": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "size_m": 2.3
+ },
+ "frame_count": 189,
+ "duration_s": 12.5,
+ "fps": 15.000000000000053,
+ "source_sample_hz": 30.000000000000107,
+ "frames": {
+  "offset": 0,
+  "dtype": "float32",
+  "shape": [
+   189
+  ]
+ },
+ "bodies": [
+  {
+   "path": "Links/cover",
+   "name": "cover",
+   "position": {
+    "offset": 756,
+    "dtype": "float32",
+    "shape": [
+     189,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 3024,
+    "dtype": "float32",
+    "shape": [
+     189,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/pot",
+   "name": "pot",
+   "position": {
+    "offset": 6048,
+    "dtype": "float32",
+    "shape": [
+     189,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 8316,
+    "dtype": "float32",
+    "shape": [
+     189,
+     4
+    ]
+   }
+  }
+ ],
+ "deformables": [],
+ "liquids": [
+  {
+   "path": "Liquids/Particles/amber_tea",
+   "container": "Links/pot",
+   "particle_count": 2355,
+   "spacing_m": 0.006078059319406748,
+   "particles": {
+    "offset": 11340,
+    "dtype": "int16",
+    "shape": [
+     189,
+     2355,
+     3
+    ],
+    "origin": [
+     -0.7940786480903625,
+     -0.0612075760960579,
+     0.0029734046857920475
+    ],
+    "scale": [
+     2.2621951817876817e-06,
+     1.916495074877883e-06,
+     1.7170550897237702e-06
+    ]
+   }
+  },
+  {
+   "path": "Liquids/Particles/amber_tea",
+   "container": "Links/pot",
+   "particle_count": 2355,
+   "spacing_m": 0.006078059319406748,
+   "particles": {
+    "offset": 2681912,
+    "dtype": "int16",
+    "shape": [
+     189,
+     2355,
+     3
+    ],
+    "origin": [
+     -0.06125657260417938,
+     -0.24550771936774254,
+     -0.0026799619935336523
+    ],
+    "scale": [
+     1.0130962153817276e-05,
+     7.477192314528173e-06,
+     3.555586187263717e-06
+    ]
+   }
+  }
+ ],
+ "grip": {
+  "position": {
+   "offset": 5352484,
+   "dtype": "float32",
+   "shape": [
+    189,
+    3
+   ]
+  }
+ },
+ "bin_bytes": 5354752,
+ "props": [
+  {
+   "kind": "box",
+   "center": [
+    0.37200000405311584,
+    0.0,
+    0.00142999999813037
+   ],
+   "size": [
+    0.45,
+    0.5,
+    0.004
+   ]
+  },
+  {
+   "kind": "box",
+   "center": [
+    0.14700000405311583,
+    0.0,
+    0.02442999999813037
+   ],
+   "size": [
+    0.004,
+    0.5,
+    0.05
+   ]
+  },
+  {
+   "kind": "box",
+   "center": [
+    0.5970000040531158,
+    0.0,
+    0.02442999999813037
+   ],
+   "size": [
+    0.004,
+    0.5,
+    0.05
+   ]
+  },
+  {
+   "kind": "box",
+   "center": [
+    0.37200000405311584,
+    0.24999999999999997,
+    0.02442999999813037
+   ],
+   "size": [
+    0.45,
+    0.004,
+    0.05
+   ]
+  },
+  {
+   "kind": "box",
+   "center": [
+    0.37200000405311584,
+    -0.25,
+    0.02442999999813037
+   ],
+   "size": [
+    0.45,
+    0.004,
+    0.05
+   ]
+  },
+  {
+   "kind": "copy",
+   "translation": [
+    -0.7328700050711632,
+    0.0,
+    0.0
+   ],
+   "quaternion_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  }
+ ]
+}

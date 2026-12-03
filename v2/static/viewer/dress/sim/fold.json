@@ -1,0 +1,197 @@
+{
+ "format": "usdcraft.sim_playback.v1",
+ "scenario": "fold",
+ "probe": {
+  "id": "fold",
+  "title": "fold",
+  "applies_to": "requested",
+  "duration_s": 13.84,
+  "params": {
+   "settle_s": 1.0,
+   "carry_share": 0.9,
+   "grip_radius_m": 0.02,
+   "speed_m_s": 0.15
+  },
+  "repeats": 1,
+  "steps": 1661,
+  "dt_s": 0.008333333333333333,
+  "substeps": 1
+ },
+ "status": "completed",
+ "failure": null,
+ "versions": {
+  "isaacsim": "6.2.0.0",
+  "isaaclab": "44.0.1",
+  "isaaclab_physx": "11.0.1",
+  "warp-lang": "1.17.0",
+  "torch": "2.11.0+cu128"
+ },
+ "grip_target": "/Asset/Links/dress",
+ "observations": {
+  "simulated_s": 13.841666666666667,
+  "samples": 417,
+  "max_speed_m_s": 5.953067779541016,
+  "final_speed_m_s": 0.005483362752555168,
+  "rest_speed_definition_m_s": 0.01,
+  "settle_time_s": 12.966666666666667,
+  "runaway_speed_definition_m_s": 50.0,
+  "runaway": false,
+  "handling_speed_max_m_s": 1.4780198817275332,
+  "handling_speed_max_after_settle_m_s": 1.4780198817275332,
+  "handling_over_cap_longest_s": 0.0,
+  "handling_over_cap": false,
+  "last_second_com_drift_mm_s": 0.0072587254020536505,
+  "min_height_m": -0.0005374510656110942,
+  "ground_penetration_max_mm": 0.5374510656110942,
+  "ground_penetration_final_mm": 0.0,
+  "ground_penetration_after_settle_peak_mm": 0.0,
+  "ground_penetration_after_settle_mm": 0.0,
+  "asset_mass_kg": 0.10759345442056656,
+  "daily_action": "\u6298",
+  "commanded_grip_travel_m": 0.8550584668042825,
+  "fold_area_share": 0.36198257566459113,
+  "fold_length_share": 0.4858559986009149,
+  "fold_height_final_mm": 232.6185794081539,
+  "self_intersection_share_max": 0.0,
+  "self_intersection_share_peak": 0.00012124151309408342,
+  "self_intersection_share_final": 0.0
+ },
+ "placement": {
+  "translation_m": [
+   0.0,
+   -0.37499999403953554,
+   0.004600000078231094
+  ],
+  "orientation_xyzw": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "table": {
+  "center_m": [
+   0.0,
+   0.37499999403953554,
+   -0.004600000078231094
+  ],
+  "normal": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "size_m": 2.0
+ },
+ "frame_count": 140,
+ "duration_s": 13.841666666666667,
+ "fps": 10.000000000000036,
+ "source_sample_hz": 30.000000000000107,
+ "frames": {
+  "offset": 0,
+  "dtype": "float32",
+  "shape": [
+   140
+  ]
+ },
+ "bodies": [],
+ "deformables": [
+  {
+   "path": "Links/dress",
+   "name": "dress",
+   "kind": "surface",
+   "node_count": 8418,
+   "nodes": {
+    "offset": 560,
+    "dtype": "int16",
+    "shape": [
+     140,
+     8418,
+     3
+    ],
+    "origin": [
+     -0.41491860151290894,
+     -0.02139521241188047,
+     -0.0051374511438421885
+    ],
+    "scale": [
+     1.2684409846922489e-05,
+     1.4877108872440673e-05,
+     7.045349625807033e-06
+    ]
+   },
+   "meshes": [
+    {
+     "path": "simulation",
+     "point_count": 8418,
+     "follow": "offset",
+     "rest_points": {
+      "offset": 7071680,
+      "dtype": "float32",
+      "shape": [
+       8418,
+       3
+      ]
+     },
+     "indices": {
+      "offset": 7172696,
+      "dtype": "uint32",
+      "shape": [
+       8418,
+       4
+      ]
+     },
+     "weights": {
+      "offset": 7307384,
+      "dtype": "float32",
+      "shape": [
+       8418,
+       4
+      ]
+     }
+    },
+    {
+     "path": "Decorations/decoration_000/GLTF",
+     "point_count": 1089,
+     "follow": "offset",
+     "rest_points": {
+      "offset": 7442072,
+      "dtype": "float32",
+      "shape": [
+       1089,
+       3
+      ]
+     },
+     "indices": {
+      "offset": 7455140,
+      "dtype": "uint32",
+      "shape": [
+       1089,
+       4
+      ]
+     },
+     "weights": {
+      "offset": 7472564,
+      "dtype": "float32",
+      "shape": [
+       1089,
+       4
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "liquids": [],
+ "grip": {
+  "position": {
+   "offset": 7489988,
+   "dtype": "float32",
+   "shape": [
+    140,
+    3
+   ]
+  }
+ },
+ "bin_bytes": 7491668,
+ "props": []
+}

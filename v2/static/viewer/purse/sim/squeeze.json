@@ -1,0 +1,226 @@
+{
+ "format": "usdcraft.sim_playback.v1",
+ "scenario": "squeeze",
+ "probe": {
+  "id": "squeeze",
+  "title": "squeeze",
+  "applies_to": "requested",
+  "duration_s": 6.0,
+  "params": {
+   "compression": 0.3,
+   "gap_m": 0.003,
+   "force_cap_n": 30.0
+  },
+  "repeats": 1,
+  "steps": 720,
+  "dt_s": 0.008333333333333333,
+  "substeps": 1
+ },
+ "status": "completed",
+ "failure": null,
+ "versions": {
+  "isaacsim": "6.2.0.0",
+  "isaaclab": "44.0.1",
+  "isaaclab_physx": "11.0.1",
+  "warp-lang": "1.17.0",
+  "torch": "2.11.0+cu128"
+ },
+ "grip_target": null,
+ "observations": {
+  "simulated_s": 6.0,
+  "samples": 181,
+  "max_speed_m_s": 0.9463669061660767,
+  "final_speed_m_s": 0.0002463763119640086,
+  "rest_speed_definition_m_s": 0.01,
+  "settle_time_s": 3.6,
+  "runaway_speed_definition_m_s": 50.0,
+  "runaway": false,
+  "handling_speed_max_m_s": 0.11975720795415859,
+  "handling_speed_max_after_settle_m_s": 0.01969139907019892,
+  "handling_over_cap_longest_s": 0.0,
+  "handling_over_cap": false,
+  "last_second_com_drift_mm_s": 0.00011517595904388299,
+  "min_height_m": -5.2439918196575674e-05,
+  "ground_penetration_max_mm": 0.052439918196575674,
+  "ground_penetration_final_mm": 0.0,
+  "ground_penetration_after_settle_peak_mm": 0.052439918196575674,
+  "ground_penetration_after_settle_mm": 0.05242762089694179,
+  "body_energy_rise_j": 0.0,
+  "body_energy_rise_j_per_kg": 0.0,
+  "body_energy_definition": "translational kinetic + gravitational, rigid bodies",
+  "joint_separation_max_mm": 1.5229499800651049e-05,
+  "joint_separation_final_mm": 7.732740181926154e-06,
+  "joint_separation_worst": "/Asset/Joints/frame_pin",
+  "joint_opening_max_mm": 0.0,
+  "joint_opening_worst": "/Asset/Joints/frame_pin",
+  "part_displacement_reference": "/Asset/Links/lower_jaw",
+  "part_displacement_max_mm": 2.968143987774001e-05,
+  "part_displacement_final_mm": 2.2942408998480986e-05,
+  "part_displacement_worst": "/Asset/Links/upper_jaw",
+  "asset_mass_kg": 0.03889143746346235,
+  "attachment_separation_max_mm": 0.0010524595948353636,
+  "daily_action": "\u634f",
+  "squeeze_axis": "z",
+  "part_height_before_mm": 15.551083604805171,
+  "squeeze_compression_share": 0.16547548063623363,
+  "squeeze_recovery_share": 0.9987772901076756,
+  "squeeze_hold_force_n": 7.795165484210276,
+  "rigid_penetration_share_max": 0.0,
+  "rigid_penetration_share_peak": 0.0,
+  "rigid_penetration_worst": null,
+  "rigid_penetration_share_final": 0.0,
+  "self_intersection_share_max": 0.0,
+  "self_intersection_share_peak": 0.0,
+  "self_intersection_share_final": 0.0
+ },
+ "placement": {
+  "translation_m": [
+   0.0,
+   0.10676057116031942,
+   0.0021319999939587433
+  ],
+  "orientation_xyzw": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "table": {
+  "center_m": [
+   0.0,
+   -0.10676057116031942,
+   -0.0021319999939587433
+  ],
+  "normal": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "size_m": 2.0
+ },
+ "frame_count": 181,
+ "duration_s": 6.0,
+ "fps": 30.000000000000107,
+ "source_sample_hz": 30.000000000000107,
+ "frames": {
+  "offset": 0,
+  "dtype": "float32",
+  "shape": [
+   181
+  ]
+ },
+ "bodies": [
+  {
+   "path": "Links/lower_jaw",
+   "name": "lower_jaw",
+   "position": {
+    "offset": 724,
+    "dtype": "float32",
+    "shape": [
+     181,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 2896,
+    "dtype": "float32",
+    "shape": [
+     181,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/upper_jaw",
+   "name": "upper_jaw",
+   "position": {
+    "offset": 5792,
+    "dtype": "float32",
+    "shape": [
+     181,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 7964,
+    "dtype": "float32",
+    "shape": [
+     181,
+     4
+    ]
+   }
+  }
+ ],
+ "deformables": [
+  {
+   "path": "Links/pocket",
+   "name": "pocket",
+   "kind": "surface",
+   "node_count": 1377,
+   "nodes": {
+    "offset": 10860,
+    "dtype": "int16",
+    "shape": [
+     181,
+     1377,
+     3
+    ],
+    "origin": [
+     -0.0500868484377861,
+     -0.04944073633194265,
+     -0.0011991270582948346
+    ],
+    "scale": [
+     1.531296397189027e-06,
+     1.0970146010566478e-06,
+     2.802534759248494e-07
+    ]
+   },
+   "meshes": [
+    {
+     "path": "",
+     "point_count": 1377,
+     "follow": "offset",
+     "rest_points": {
+      "offset": 1506284,
+      "dtype": "float32",
+      "shape": [
+       1377,
+       3
+      ]
+     },
+     "indices": {
+      "offset": 1522808,
+      "dtype": "uint32",
+      "shape": [
+       1377,
+       4
+      ]
+     },
+     "weights": {
+      "offset": 1544840,
+      "dtype": "float32",
+      "shape": [
+       1377,
+       4
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "liquids": [],
+ "grip": {
+  "position": {
+   "offset": 1566872,
+   "dtype": "float32",
+   "shape": [
+    181,
+    3
+   ]
+  }
+ },
+ "bin_bytes": 1569044,
+ "props": []
+}

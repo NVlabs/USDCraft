@@ -1,0 +1,194 @@
+{
+ "format": "usdcraft.sim_playback.v1",
+ "scenario": "open_close",
+ "probe": {
+  "id": "open_close",
+  "title": "open_close",
+  "applies_to": "requested",
+  "duration_s": 9.0,
+  "params": {
+   "settle_s": 1.0,
+   "travel_share": 0.8,
+   "free_travel_m": 0.1,
+   "move_s": 2.0,
+   "hold_s": 1.0
+  },
+  "repeats": 1,
+  "steps": 1080,
+  "dt_s": 0.008333333333333333,
+  "substeps": 1
+ },
+ "status": "completed",
+ "failure": null,
+ "versions": {
+  "isaacsim": "6.2.0.0",
+  "isaaclab": "44.0.1",
+  "isaaclab_physx": "11.0.1",
+  "warp-lang": "1.17.0",
+  "torch": "2.11.0+cu128"
+ },
+ "grip_target": "/Asset/Links/cover",
+ "observations": {
+  "simulated_s": 9.0,
+  "samples": 271,
+  "max_speed_m_s": 0.04410487847472261,
+  "final_speed_m_s": 0.0,
+  "rest_speed_definition_m_s": 0.01,
+  "settle_time_s": 6.033333333333333,
+  "runaway_speed_definition_m_s": 50.0,
+  "runaway": false,
+  "handling_speed_max_m_s": 0.06888976064754969,
+  "handling_speed_max_after_settle_m_s": 0.06888976064754969,
+  "handling_over_cap_longest_s": 0.0,
+  "handling_over_cap": false,
+  "last_second_com_drift_mm_s": 0.0,
+  "min_height_m": 0.000999970427074004,
+  "ground_penetration_max_mm": 0.0,
+  "ground_penetration_final_mm": 0.0,
+  "ground_penetration_after_settle_peak_mm": 0.0,
+  "ground_penetration_after_settle_mm": 0.0,
+  "body_energy_rise_j": 6.472184389494373e-05,
+  "body_energy_rise_j_per_kg": 9.707353603389063e-05,
+  "body_energy_definition": "translational kinetic + gravitational, rigid bodies",
+  "joint_separation_max_mm": 6.752570367352745e-05,
+  "joint_separation_final_mm": 2.5420159220613877e-05,
+  "joint_separation_worst": "/Asset/Joints/pin",
+  "joint_opening_max_mm": 4.2105544452913564e-05,
+  "joint_opening_worst": "/Asset/Joints/pin",
+  "part_displacement_reference": "/Asset/Links/pot",
+  "part_displacement_max_mm": 5.066942613100798e-05,
+  "part_displacement_final_mm": 0.0,
+  "part_displacement_worst": "/Asset/Links/cover",
+  "asset_mass_kg": 0.6667300537228584,
+  "daily_action": "\u5f00\u5408",
+  "commanded_grip_travel_m": 0.06839088335502203,
+  "operated_joint_travel": 1.3776156902303531,
+  "operated_part_relative_travel_m": 0.05923022823554123,
+  "operated_reach_share": 1.0011741934813612,
+  "base_travel_max_m": 0.0,
+  "operated_final_relative_m": 0.0,
+  "operated_final_share": 1.2099294396749298e-12,
+  "joint_kind": "rotate",
+  "asset_movable_joints": 1,
+  "joint_separation_max_mm_during_action": 6.752570367352745e-05
+ },
+ "placement": {
+  "translation_m": [
+   -0.004465997219085693,
+   0.09876200035214425,
+   0.00107000000186963
+  ],
+  "orientation_xyzw": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "table": {
+  "center_m": [
+   0.004465997219085693,
+   -0.09876200035214425,
+   -0.00107000000186963
+  ],
+  "normal": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "size_m": 2.0
+ },
+ "frame_count": 271,
+ "duration_s": 9.0,
+ "fps": 30.000000000000107,
+ "source_sample_hz": 30.000000000000107,
+ "frames": {
+  "offset": 0,
+  "dtype": "float32",
+  "shape": [
+   271
+  ]
+ },
+ "bodies": [
+  {
+   "path": "Links/pot",
+   "name": "pot",
+   "position": {
+    "offset": 1084,
+    "dtype": "float32",
+    "shape": [
+     271,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 4336,
+    "dtype": "float32",
+    "shape": [
+     271,
+     4
+    ]
+   }
+  },
+  {
+   "path": "Links/cover",
+   "name": "cover",
+   "position": {
+    "offset": 8672,
+    "dtype": "float32",
+    "shape": [
+     271,
+     3
+    ]
+   },
+   "quaternion_xyzw": {
+    "offset": 11924,
+    "dtype": "float32",
+    "shape": [
+     271,
+     4
+    ]
+   }
+  }
+ ],
+ "deformables": [],
+ "liquids": [
+  {
+   "path": "Liquids/Particles/amber_tea",
+   "container": "Links/pot",
+   "particle_count": 2355,
+   "spacing_m": 0.006078059319406748,
+   "particles": {
+    "offset": 16260,
+    "dtype": "int16",
+    "shape": [
+     271,
+     2355,
+     3
+    ],
+    "origin": [
+     -0.0612172856926918,
+     -0.06122958511114121,
+     0.0024883216212620027
+    ],
+    "scale": [
+     2.262179606215585e-06,
+     1.9165553307407387e-06,
+     1.8807727418662347e-06
+    ]
+   }
+  }
+ ],
+ "grip": {
+  "position": {
+   "offset": 3845492,
+   "dtype": "float32",
+   "shape": [
+    271,
+    3
+   ]
+  }
+ },
+ "bin_bytes": 3848744,
+ "props": []
+}

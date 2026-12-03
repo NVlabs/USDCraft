@@ -1,0 +1,231 @@
+{
+ "format": "usdcraft.sim_playback.v1",
+ "scenario": "hang",
+ "probe": {
+  "id": "hang",
+  "title": "hang",
+  "applies_to": "requested",
+  "duration_s": 11.0,
+  "params": {
+   "settle_s": 1.0,
+   "bar_offset_m": [
+    0.25,
+    0.0
+   ],
+   "bar_radius_m": 0.01,
+   "bar_length_m": 0.5,
+   "clearance_m": 0.03,
+   "side_share": 0.35,
+   "side_m": [
+    0.06,
+    0.3
+   ],
+   "held_reach_max_m": 0.05,
+   "far_side_m": 0.07,
+   "drape_share": 0.35,
+   "speed_m_s": 0.15
+  },
+  "repeats": 1,
+  "steps": 1320,
+  "dt_s": 0.008333333333333333,
+  "substeps": 1
+ },
+ "status": "completed",
+ "failure": null,
+ "versions": {
+  "isaacsim": "6.2.0.0",
+  "isaaclab": "44.0.1",
+  "isaaclab_physx": "11.0.1",
+  "warp-lang": "1.17.0",
+  "torch": "2.11.0+cu128"
+ },
+ "grip_target": "/Asset/Links/dress",
+ "observations": {
+  "simulated_s": 11.0,
+  "samples": 331,
+  "max_speed_m_s": 8.335347175598145,
+  "final_speed_m_s": 0.08735374872315088,
+  "rest_speed_definition_m_s": 0.01,
+  "settle_time_s": null,
+  "runaway_speed_definition_m_s": 50.0,
+  "runaway": false,
+  "handling_speed_max_m_s": 4.782800420058487,
+  "handling_speed_max_after_settle_m_s": 1.7289071512585759,
+  "handling_over_cap_longest_s": 0.0,
+  "handling_over_cap": false,
+  "last_second_com_drift_mm_s": 0.08743244550419786,
+  "min_height_m": 0.707761824131012,
+  "ground_penetration_max_mm": 0.0,
+  "ground_penetration_final_mm": 0.0,
+  "ground_penetration_after_settle_peak_mm": 0.0,
+  "ground_penetration_after_settle_mm": 0.0,
+  "asset_mass_kg": 0.10759345442056656,
+  "daily_action": "\u6302",
+  "commanded_grip_travel_m": 0.0,
+  "hang_asset_bar_gap_final_m": 0.004328820821749785,
+  "hang_asset_lowest_final_m": 0.707765519618988,
+  "hang_com_speed_final_m_s": 0.00046596394821222473,
+  "hang_part_bar_gap_final_m": 0.004328820821749785,
+  "hang_com_below_bar_m": 0.17568415728332343,
+  "hang_com_below_bar_share": 0.18493069419775693,
+  "hang_lowest_final_m": 0.707765519618988,
+  "bar_inside_share": 0.0,
+  "self_intersection_share_max": 0.0,
+  "self_intersection_share_peak": 0.0,
+  "self_intersection_share_final": 0.0
+ },
+ "placement": {
+  "translation_m": [
+   0.0,
+   -0.22389399409294128,
+   1.3171225462001055
+  ],
+  "orientation_xyzw": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "table": {
+  "center_m": [
+   0.0,
+   0.22389399409294128,
+   -1.3171225462001055
+  ],
+  "normal": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "size_m": 2.0
+ },
+ "frame_count": 111,
+ "duration_s": 11.0,
+ "fps": 10.000000000000036,
+ "source_sample_hz": 30.000000000000107,
+ "frames": {
+  "offset": 0,
+  "dtype": "float32",
+  "shape": [
+   111
+  ]
+ },
+ "bodies": [],
+ "deformables": [
+  {
+   "path": "Links/dress",
+   "name": "dress",
+   "kind": "surface",
+   "node_count": 8418,
+   "nodes": {
+    "offset": 444,
+    "dtype": "int16",
+    "shape": [
+     111,
+     8418,
+     3
+    ],
+    "origin": [
+     -0.409989595413208,
+     6.967782974237613e-06,
+     -0.6093570265811175
+    ],
+    "scale": [
+     1.2512334109727858e-05,
+     1.4496185405066565e-05,
+     9.616392774294064e-06
+    ]
+   },
+   "meshes": [
+    {
+     "path": "simulation",
+     "point_count": 8418,
+     "follow": "offset",
+     "rest_points": {
+      "offset": 5606832,
+      "dtype": "float32",
+      "shape": [
+       8418,
+       3
+      ]
+     },
+     "indices": {
+      "offset": 5707848,
+      "dtype": "uint32",
+      "shape": [
+       8418,
+       4
+      ]
+     },
+     "weights": {
+      "offset": 5842536,
+      "dtype": "float32",
+      "shape": [
+       8418,
+       4
+      ]
+     }
+    },
+    {
+     "path": "Decorations/decoration_000/GLTF",
+     "point_count": 1089,
+     "follow": "offset",
+     "rest_points": {
+      "offset": 5977224,
+      "dtype": "float32",
+      "shape": [
+       1089,
+       3
+      ]
+     },
+     "indices": {
+      "offset": 5990292,
+      "dtype": "uint32",
+      "shape": [
+       1089,
+       4
+      ]
+     },
+     "weights": {
+      "offset": 6007716,
+      "dtype": "float32",
+      "shape": [
+       1089,
+       4
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "liquids": [],
+ "grip": {
+  "position": {
+   "offset": 6025140,
+   "dtype": "float32",
+   "shape": [
+    111,
+    3
+   ]
+  }
+ },
+ "bin_bytes": 6026472,
+ "props": [
+  {
+   "kind": "cylinder",
+   "center": [
+    0.0,
+    0.3238939940929413,
+    -0.012000000140070854
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "radius": 0.01,
+   "length": 1.0199999928474426
+  }
+ ]
+}
