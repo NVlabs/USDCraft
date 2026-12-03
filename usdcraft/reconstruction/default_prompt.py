@@ -20,15 +20,23 @@ DEFAULT_RECONSTRUCTION_PROMPT = (
     "Reconstruct the primary subject object shown in the semantic image and the source mesh as a "
     "complete, functionally usable, simulator-ready 3D asset."
 )
+# The semantic image of an annotated photo package shows the whole scene with the target outlined.
+OUTLINED_TARGET_RECONSTRUCTION_PROMPT = (
+    "Reconstruct the single object outlined in magenta in the semantic image, with the source "
+    "mesh, as a complete, functionally usable, simulator-ready 3D asset."
+)
 
 
 def resolve_reconstruction_prompt(
     *,
     prompt: str | None,
+    target_outlined: bool = False,
 ) -> str:
     """Return explicit request text or the deterministic default Reconstruction request."""
 
     explicit = str(prompt or "").strip()
     if explicit:
         return explicit
-    return DEFAULT_RECONSTRUCTION_PROMPT
+    return (
+        OUTLINED_TARGET_RECONSTRUCTION_PROMPT if target_outlined else DEFAULT_RECONSTRUCTION_PROMPT
+    )

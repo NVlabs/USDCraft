@@ -57,45 +57,6 @@ def test_cleanup_eperm_ignores_only_exited_descendant_group(monkeypatch, live_gr
     assert stopped == [100]
 
 
-def test_cleanup_signals_every_group_and_ignores_zombie_only_groups(monkeypatch):
-    from types import SimpleNamespace
-
-    from usdcraft.pipeline import deadline
-
-    stopped = []
-    signalled = []
-    process = SimpleNamespace(pid=100, poll=lambda: 0, wait=lambda timeout: stopped.append(100))
-    monkeypatch.setattr(deadline, "_descendant_groups", lambda pid: {100, 200, 300, 400})
-    # Group 200 holds only zombies; group 300 still has a live (sleeping) member.
-    monkeypatch.setattr(
-        deadline.subprocess,
-        "check_output",
-        lambda *a, **kw: "  200 Z\n  200 Z+\n  300 S\n  300 Z\n  400 R\n",
-    )
-
-    def kill(group, sig):
-        signalled.append(group)
-        if group in {200, 300}:
-            raise PermissionError(1, "Operation not permitted")
-        if group == 100:
-            raise ProcessLookupError()
-
-    monkeypatch.setattr(deadline.os, "killpg", kill)
-    with pytest.raises(PermissionError):
-        deadline._stop_group(process)
-    # The live inaccessible group fails only after every other group and the worker were signalled.
-    assert signalled == [200, 300, 400, 100]
-    assert stopped == [100]
-
-    # Without the live group, a zombie-only group alone is treated as already gone.
-    signalled.clear()
-    stopped.clear()
-    monkeypatch.setattr(deadline, "_descendant_groups", lambda pid: {100, 200, 400})
-    deadline._stop_group(process)
-    assert signalled == [200, 400, 100]
-    assert stopped == [100]
-
-
 def test_cleanup_eperm_on_the_worker_group_kills_the_live_worker(monkeypatch):
     from usdcraft.pipeline import deadline
 

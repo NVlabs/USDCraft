@@ -30,6 +30,7 @@ CONFIG = RenderServiceConfig(
     label="Generation",
     execution="generation_host",
     require_build_directory=True,
+    options=frozenset({"mode", "sheet", "focus"}),
 )
 
 
@@ -47,6 +48,9 @@ def request_candidate_render(
     azimuth: float,
     elevation: float,
     joint_positions: dict[str, float],
+    mode: str = "material",
+    sheet: bool = False,
+    focus: str | None = None,
 ) -> dict[str, Any]:
     return request_render(
         asset_dir,
@@ -54,5 +58,6 @@ def request_candidate_render(
         azimuth=azimuth,
         elevation=elevation,
         joint_positions=joint_positions,
+        options={"mode": mode, "sheet": sheet, "focus": focus},
         config=CONFIG,
     )

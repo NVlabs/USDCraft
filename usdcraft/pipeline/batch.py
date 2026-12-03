@@ -42,6 +42,7 @@ from usdcraft.pipeline.batch_progress import (
     emit_provider_batch_progress,
 )
 from usdcraft.pipeline.provider.progress import ProviderProgressCallback
+from usdcraft.pipeline.refusal import blocked_outcome
 
 MAX_PROVIDER_BATCH_CONCURRENCY = 32
 # The terminal statuses of the two direct Provider primitives that count as a succeeded row.
@@ -79,6 +80,9 @@ class ProviderBatchRowResult:
     elapsed_seconds: float | None = None
     timeout_seconds: float | None = None
     snapshot_path: Path | None = None
+    # A refused row (``status: blocked``): the Author's summary and its refusal note.
+    blocked_reason: str | None = None
+    refusal_path: Path | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -90,6 +94,8 @@ class ProviderBatchRowResult:
             "workspace_dir": (str(self.workspace_dir) if self.workspace_dir is not None else None),
             "warnings": list(self.warnings),
             "error": self.error,
+            **({"blocked_reason": self.blocked_reason} if self.status == "blocked" else {}),
+            **({"refusal_path": str(self.refusal_path)} if self.refusal_path is not None else {}),
             **(
                 {"elapsed_seconds": self.elapsed_seconds}
                 if self.elapsed_seconds is not None
@@ -118,14 +124,21 @@ class ProviderBatchResult:
         return sum(row.status in BATCH_SUCCESS_STATUSES for row in self.rows)
 
     @property
+    def blocked(self) -> int:
+        """Rows whose Author refused the request: an outcome, not a failure."""
+
+        return sum(row.status == "blocked" for row in self.rows)
+
+    @property
     def failed(self) -> int:
-        return len(self.rows) - self.succeeded
+        return len(self.rows) - self.succeeded - self.blocked
 
     @property
     def status(self) -> str:
+        # Every row that ended in a record or a refusal completed; only failures are partial.
         if self.failed == 0:
             return "complete"
-        if self.succeeded == 0:
+        if self.failed == len(self.rows):
             return "failed"
         return "partial_failure"
 
@@ -136,6 +149,7 @@ class ProviderBatchResult:
             "csv_path": str(self.csv_path),
             "total": len(self.rows),
             "succeeded": self.succeeded,
+            "blocked": self.blocked,
             "failed": self.failed,
             "rows": [row.to_dict() for row in self.rows],
         }
@@ -177,6 +191,7 @@ class ProviderBatchInterrupted(KeyboardInterrupt):
             "total": self.total,
             "completed": len(partial.rows),
             "succeeded": partial.succeeded,
+            "blocked": partial.blocked,
             "failed": partial.failed,
             "cancelled": len(self.cancelled_row_ids),
             "in_flight": len(self.in_flight_row_ids),
@@ -194,6 +209,17 @@ class ProviderBatchInterrupted(KeyboardInterrupt):
 def optional_text(value: object) -> str | None:
     normalized = str(value or "").strip()
     return normalized or None
+
+
+def optional_boolean(location: str, raw_row: Mapping[str, Any], name: str, default: bool) -> bool:
+    """Read a true/false/1/0 cell; an empty or missing cell takes ``default``."""
+
+    value = optional_text(raw_row.get(name))
+    if value is None:
+        return default
+    if value.lower() not in {"true", "false", "1", "0"}:
+        raise ValueError(f"Provider batch {location}: {name} must be true/false or 1/0.")
+    return value.lower() in {"true", "1"}
 
 
 def resolve_csv_relative_path(value: str, *, csv_dir: Path) -> Path:
@@ -321,7 +347,7 @@ def resolve_provider_row_runtimes(
     model: str | None,
     reasoning: str | None,
 ) -> dict[str, tuple[str, str]] | None:
-    """Resolve every row's effective NVIDIA runtime before any row starts.
+    """Resolve every row's effective Provider runtime before any row starts.
 
     Returns ``None`` when no row carries a CSV runtime pair (the batch-wide runtime applies).
     """
@@ -384,6 +410,16 @@ def _failed_row(
         context = failure_context(exc)
     except BaseException:
         context = None
+    blocked = blocked_outcome(exc)
+    if blocked is not None:
+        return ProviderBatchRowResult(
+            row_id=row_id,
+            status="blocked",
+            run_id=context.run_id if context is not None else None,
+            workspace_dir=context.workspace_dir if context is not None else None,
+            blocked_reason=blocked.summary,
+            refusal_path=blocked.refusal_path,
+        )
     try:
         error = f"{type(exc).__name__}: {exc}"
     except BaseException:
@@ -660,6 +696,7 @@ def run_provider_batch(
             timestamp=datetime.now().astimezone(),
             total=len(rows),
             succeeded=result.succeeded,
+            blocked=result.blocked,
             failed=result.failed,
             status=result.status,
         ),
@@ -679,6 +716,7 @@ __all__ = [
     "RowRuntimeOverride",
     "batch_context_for_row",
     "iter_batch_csv",
+    "optional_boolean",
     "optional_text",
     "reject_unknown_columns",
     "resolve_csv_relative_path",

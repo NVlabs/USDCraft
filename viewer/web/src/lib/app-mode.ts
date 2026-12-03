@@ -34,13 +34,6 @@ export function appModeFromSearch(search: string): AppMode {
   return mode === RECONSTRUCTION_MODE ? "reconstruction" : "generation";
 }
 
-export function searchWithAppMode(search: string, mode: AppMode): string {
-  const params = new URLSearchParams(search);
-  applyMode(params, mode);
-  const encoded = params.toString();
-  return encoded ? `?${encoded}` : "";
-}
-
 export function readAppMode(): AppMode {
   return typeof window === "undefined" ? "generation" : appModeFromSearch(window.location.search);
 }

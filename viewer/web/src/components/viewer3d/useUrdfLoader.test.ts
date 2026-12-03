@@ -20,8 +20,10 @@ import {
   containsOwnLinkVisual,
   matchUsdVisualToAuthored,
   rebindUsdVisualMaterial,
+  drawUsdMeshWhole,
+  usdDeformableVisuals,
 } from './useUrdfLoader';
-import type { UrdfVisual } from './urdf-parser';
+import type { UrdfLink, UrdfVisual } from './urdf-parser';
 
 function taggedVisual(linkName: string): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
@@ -196,5 +198,80 @@ describe('containsOwnLinkVisual', () => {
 
     expect(baseLink.getObjectByName('joint-frame:wheel_axle')).toBe(jointFrame);
     expect(baseLink.getObjectByName('link:wheel')).toBe(childLink);
+  });
+});
+
+describe('drawUsdMeshWhole', () => {
+  it('draws every face of a rigid visual whose feature subset covers only part of it', () => {
+    const geometry = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+    geometry.addGroup(6, 6, 0); // a feature GeomSubset over two of the twelve triangles
+    const slot = new THREE.MeshStandardMaterial();
+    const mesh = new THREE.Mesh(geometry, [slot]);
+
+    drawUsdMeshWhole(mesh);
+
+    expect(mesh.geometry.groups).toHaveLength(0);
+    expect(mesh.material).toBe(slot);
+  });
+});
+
+describe('usdDeformableVisuals', () => {
+  const link = (bodyModel: UrdfLink['bodyModel']): UrdfLink => ({
+    name: 'towel',
+    visuals: [],
+    collisions: [],
+    bodyModel,
+  });
+
+  it('draws a surface link mesh whole with its textured material', () => {
+    const geometry = new THREE.PlaneGeometry(1, 1, 2, 2);
+    geometry.addGroup(0, 6, 1); // a feature GeomSubset, not a material group
+    const plain = new THREE.MeshStandardMaterial();
+    const textured = new THREE.MeshStandardMaterial({ map: new THREE.Texture() });
+    const mesh = new THREE.Mesh(geometry, [plain, textured]);
+
+    expect(usdDeformableVisuals(mesh, link('surface_deformable'))).toEqual([mesh]);
+    expect(mesh.geometry.groups).toHaveLength(0);
+    expect(mesh.material).toBe(textured);
+  });
+
+  it('returns the simulation mesh and the decorations of a decorated surface', () => {
+    const group = new THREE.Group();
+    const sheet = new THREE.Mesh();
+    sheet.name = 'simulation';
+    const scope = new THREE.Group();
+    scope.name = 'Decorations';
+    const label = new THREE.Mesh();
+    scope.add(label);
+    group.add(sheet, scope);
+
+    expect(usdDeformableVisuals(group, link('surface_deformable'))).toEqual([sheet, label]);
+  });
+
+  it('returns the Visual mesh and the decorations of a volume, not its tet meshes', () => {
+    const group = new THREE.Group();
+    const visual = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    visual.name = 'Visual';
+    visual.geometry.addGroup(0, 6, 1); // a feature GeomSubset
+    const simulation = new THREE.Group();
+    simulation.name = 'Simulation';
+    const scope = new THREE.Group();
+    scope.name = 'Decorations';
+    const patty = new THREE.Group();
+    patty.name = 'patty_panel';
+    patty.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)));
+    scope.add(patty);
+    group.add(visual, scope, simulation);
+
+    expect(usdDeformableVisuals(group, link('volume_deformable'))).toEqual([visual, patty]);
+    expect(visual.geometry.groups).toHaveLength(0);
+  });
+
+  it('ignores rigid links and groups without a render mesh', () => {
+    expect(usdDeformableVisuals(new THREE.Mesh(), link('rigid'))).toBeNull();
+    expect(usdDeformableVisuals(new THREE.Group(), link('surface_deformable'))).toBeNull();
+    expect(usdDeformableVisuals(new THREE.Group(), link('volume_deformable'))).toBeNull();
+    // A volume link prim is never itself the render mesh.
+    expect(usdDeformableVisuals(new THREE.Mesh(), link('volume_deformable'))).toBeNull();
   });
 });

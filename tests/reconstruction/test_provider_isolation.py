@@ -14,7 +14,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Optional mesh cleanup on the Provider arm: the shared Subject-Isolation Agent over the Provider transport.
+"""Optional mesh cleanup on the Provider arm: the shared Subject-Isolation Agent over Provider transport.
 
 Every test is offline: the NVIDIA client and the Chromium renderer are fakes.
 """
@@ -518,20 +518,6 @@ def test_persisted_provider_record_keeps_the_provider_isolation_audit(tmp_path: 
     ):
         assert (audit / relative).is_file(), relative
     assert validate_data_format(StorageRepo(tmp_path)).errors == []
-
-
-@pytest.mark.parametrize("command", ["reconstruction", "reconstruction-codex"])
-def test_both_single_item_arms_offer_the_same_mesh_cleanup_switch(
-    command: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(SystemExit) as exc:
-        cli_main([command, "--help"])
-    assert exc.value.code == 0
-    assert "--mesh-cleanup" in capsys.readouterr().out
-    assert (
-        inspect.signature(execute_provider_reconstruction).parameters["mesh_cleanup"].default
-        is False
-    )
 
 
 def _write_rows(path: Path, cells: list[str]) -> None:

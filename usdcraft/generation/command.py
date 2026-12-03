@@ -25,10 +25,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable
 
+from storage.layout import StorageLayout
 from storage.record_mutations import recover_pending_promotions
 from storage.repo import StorageRepo
 from usdcraft._images import validate_decodable_image
 from usdcraft.compile import compile_model
+from usdcraft.generation.candidate_render import inspection_summary
 from usdcraft.generation.codex import run_codex
 from usdcraft.generation.contract import GenerationPreflight, GenerationRequest
 from usdcraft.generation.default_prompt import resolve_generation_prompt
@@ -43,16 +45,51 @@ from usdcraft.generation.workspace import GenerationWorkspace, create_generation
 from usdcraft.pipeline.contracts import CodexCompletionStatus
 from usdcraft.pipeline.execution import compile_author_output
 from usdcraft.pipeline.hashing import sha256_bytes, sha256_file
+from usdcraft.pipeline.refusal import AuthorBlockedError, write_refusal
 from usdcraft.pipeline.runtime import _codex_executable, resolve_codex_runtime
 from usdcraft.pipeline.sdk_context import PRELOADED_SDK_DOC_PATHS
 from usdcraft.stagetime import STAGE_TRACE_FILENAME, StageTimer
+from usdcraft.training.record import annotate_promoted_record
 
 
-class GenerationBlockedError(RuntimeError):
-    def __init__(self, summary: str, workspace_dir: Path) -> None:
-        super().__init__(f"Codex reported a blocker: {summary} (workspace: {workspace_dir})")
-        self.summary = summary
-        self.workspace_dir = workspace_dir
+class GenerationBlockedError(AuthorBlockedError):
+    def __init__(
+        self, summary: str, workspace_dir: Path, *, refusal_path: Path | None = None
+    ) -> None:
+        super().__init__(
+            f"Codex reported a blocker: {summary} (workspace: {workspace_dir})",
+            summary=summary,
+            workspace_dir=workspace_dir,
+            refusal_path=refusal_path,
+        )
+
+
+def record_generation_refusal(
+    *,
+    repo_root: Path,
+    arm: str,
+    run_id: str,
+    prompt: str,
+    image_path: Path | None,
+    label: str | None,
+    reason: str,
+    model: str | None,
+    reasoning_effort: str | None,
+    workspace_dir: Path,
+) -> Path | None:
+    """Write the non-canonical refusal note of one blocked Generation run (both arms)."""
+
+    return write_refusal(
+        StorageLayout(repo_root).refusals_dir("generation"),
+        product="generation",
+        arm=arm,
+        run_id=run_id,
+        request={"prompt": prompt, "image_path": image_path, "label": label},
+        reason=reason,
+        model=model,
+        reasoning_effort=reasoning_effort,
+        workspace_dir=workspace_dir,
+    )
 
 
 class GenerationApprovalError(RuntimeError):
@@ -80,8 +117,8 @@ class GenerationResult:
     workspace_dir: Path | None
     warnings: tuple[str, ...]
     run_id: str | None = None
-    # The arm's provider identity: ``codex-cli`` (Codex arm) or the Provider endpoint
-    # (``nvidia`` or ``openai``).
+    # The arm's provider identity: ``codex-cli`` (Codex arm) or the Provider arm's endpoint
+    # (``openai`` or ``nvidia``).
     provider: str = "codex-cli"
 
     def to_dict(self) -> dict[str, Any]:
@@ -119,6 +156,7 @@ def preflight_generation(
     reasoning: str | None = None,
     label: str | None = None,
     keep_workspace: bool = False,
+    image_observation: bool = False,
     scaffold_path: Path | None = None,
     environ: Mapping[str, str] | None = None,
     codex_home: Path | None = None,
@@ -147,6 +185,7 @@ def preflight_generation(
         reasoning_effort=runtime.reasoning_effort,
         runtime_source=runtime.runtime_source,
         selection_source=runtime.selection_source,
+        image_observation=image_observation,
     )
     resolved_scaffold = Path(scaffold_path or repo_root / "scaffold.py").expanduser().resolve()
     if not resolved_scaffold.is_file():
@@ -289,13 +328,13 @@ def execute_generation(
             shutil.rmtree(workspace.root, ignore_errors=True)
             raise
 
-        # Image observation is one clean-context vision reading of the staged inspiration image.
-        # It is an external first reading for the Author, never binding: a failed or blocked
-        # observation degrades the run to the previous Author-only reading with a warning, and
+        # Image observation is an optional clean-context vision reading of the staged inspiration
+        # image. It is an external first reading for the Author, never binding: a failed or
+        # blocked observation degrades the run to the Author-only reading with a warning, and
         # text-only runs skip the stage entirely.
         image_observation = None
         observation_warnings: list[str] = []
-        if workspace.input_image_path is not None:
+        if workspace.input_image_path is not None and request.image_observation:
             try:
                 with stage_timer.stage("image_observation"):
                     image_observation = run_generation_image_observation(
@@ -358,7 +397,23 @@ def execute_generation(
                 executable=preflight.codex_executable,
             )
         if codex_result.final_message.status is CodexCompletionStatus.BLOCKED:
-            raise GenerationBlockedError(codex_result.final_message.summary, workspace.root)
+            summary = codex_result.final_message.summary
+            raise GenerationBlockedError(
+                summary,
+                workspace.root,
+                refusal_path=record_generation_refusal(
+                    repo_root=request.repo_root,
+                    arm="codex",
+                    run_id=workspace.run_id,
+                    prompt=request.prompt,
+                    image_path=request.image_path,
+                    label=preflight.label,
+                    reason=summary,
+                    model=request.runtime.model_id,
+                    reasoning_effort=request.runtime.reasoning_effort,
+                    workspace_dir=workspace.root,
+                ),
+            )
 
         # Both the Agent's authoring compile and this final Host pass disable rendering. Agent-side
         # compile is repair feedback; this clean pass is the mechanical/structural promotion gate.
@@ -372,12 +427,19 @@ def execute_generation(
             "authorization": "direct" if direct else "fingerprint",
             # Batch membership when `generation-codex-batch` ran this item; None for a single run.
             "batch": dict(batch_context) if batch_context is not None else None,
-            "candidate_render": {"enabled": True},
+            "candidate_render": {
+                "enabled": True,
+                "inspection": inspection_summary(workspace.root / "author_feedback"),
+            },
             "preloaded_docs": list(PRELOADED_SDK_DOC_PATHS),
             "image_observation": (
                 "external_inventory"
                 if image_observation is not None
-                else ("author_only" if workspace.input_image_path is not None else "no_image")
+                else "no_image"
+                if workspace.input_image_path is None
+                else "author_only"
+                if request.image_observation
+                else "disabled"
             ),
         }
         with stage_timer.stage("persist"):
@@ -397,6 +459,7 @@ def execute_generation(
         warnings.extend(observation_warnings)
         for message in promotion_recovery.errors:
             warnings.append(f"Promotion recovery: {message}")
+        warnings.extend(annotate_promoted_record(request.repo_root, record_dir.name))
         retained_workspace: Path | None = workspace.root
         if not preflight.keep_workspace:
             # The canonical record already exists; a cleanup failure must not fail the command.
@@ -426,6 +489,7 @@ def execute_generation(
 __all__ = [
     "GenerationApprovalError",
     "GenerationBlockedError",
+    "record_generation_refusal",
     "GenerationFailureContext",
     "GenerationInputChangedError",
     "GenerationResult",

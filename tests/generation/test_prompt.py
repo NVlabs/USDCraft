@@ -36,6 +36,7 @@ from usdcraft.generation.prompt import build_generation_prompt
 from usdcraft.generation.workspace import create_generation_workspace
 from usdcraft.pipeline.policy import (
     render_flexible_member_bullets,
+    render_interaction_declaration_bullets,
     render_mechanical_authoring_bullets,
 )
 from usdcraft.pipeline.sdk_context import PRELOADED_SDK_DOC_PATHS
@@ -122,6 +123,22 @@ def test_provider_image_task_matches_golden(tmp_path: Path) -> None:
     assert_matches_golden("generation_provider_image", prompt, paths=_paths(repo, workspace))
 
 
+def test_provider_text_task_matches_golden(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    request = GenerationRequest(prompt="a desk lamp with two movable arms", repo_root=repo)
+    workspace = _workspace(tmp_path, request, "golden_provider_text")
+    prompt = build_generation_prompt(
+        request,
+        workspace,
+        check_command="check_model",
+        compile_command="compile_model",
+        agent_name="Provider",
+        reference_access="provider_tools",
+        turn_budget=64,
+    )
+    assert_matches_golden("generation_provider_text", prompt, paths=_paths(repo, workspace))
+
+
 # --- structure and boundaries ----------------------------------------------------------------
 
 
@@ -160,6 +177,7 @@ def test_both_arms_share_one_body_and_differ_only_in_identity_and_tools(tmp_path
     # The shared authoring policy is rendered verbatim into both arms.
     for arm in (codex, provider):
         assert render_mechanical_authoring_bullets(product="Generation") in arm
+        assert render_interaction_declaration_bullets() in arm
         assert render_flexible_member_bullets(product="Generation") in arm
 
 
@@ -189,9 +207,6 @@ def test_task_never_carries_runtime_identity_or_repository_context(tmp_path: Pat
             "render_model",
         ):
             assert forbidden not in body, forbidden
-        assert "Candidate views describe your output" in body
-        assert "Visual-Review Agent" not in body
-        assert "do not re-verify" not in body
 
 
 def test_image_mode_changes_the_task_and_carries_the_inventory_only_when_given(
@@ -224,11 +239,7 @@ def test_render_access_and_budget_are_transport_specific(tmp_path: Path) -> None
     codex = build_generation_prompt(request, workspace)
     assert "`render_candidate`" in provider
     assert "usdcraft generation-render" in codex
-    assert "fixed budget of 64 tool turns" in provider
     assert "turns_remaining" not in codex
-    for task in (provider, codex):
-        assert "Mechanical success alone" in task
-        assert "PNG path alone" in task
     with pytest.raises(ValueError, match="turn budget"):
         build_generation_prompt(request, workspace, turn_budget=64)
     with pytest.raises(ValueError, match="reference access"):

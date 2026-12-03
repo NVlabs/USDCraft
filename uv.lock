@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 
 [options]
@@ -1164,7 +1164,7 @@ wheels = [
 
 [[package]]
 name = "usdcraft"
-version = "1.0.0"
+version = "2.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
@@ -1172,6 +1172,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "manifold3d" },
     { name = "networkx" },
+    { name = "numba" },
     { name = "numpy" },
     { name = "pillow" },
     { name = "playwright" },
@@ -1200,6 +1201,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.111.0" },
     { name = "manifold3d", specifier = ">=3.3.2" },
     { name = "networkx", specifier = ">=3.6.1" },
+    { name = "numba", specifier = ">=0.66" },
     { name = "numpy", specifier = ">=2.4.1" },
     { name = "pillow", specifier = ">=10" },
     { name = "playwright", specifier = ">=1.49" },

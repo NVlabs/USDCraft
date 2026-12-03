@@ -81,7 +81,7 @@ def turn_budget_note(remaining: int, finish_tool_name: str) -> str:
 
 
 class ProviderHarnessError(RuntimeError):
-    """Base error for one NVIDIA Generation-agent run."""
+    """Base error for one Provider Author-agent run."""
 
 
 class ProviderHarnessExhaustedError(ProviderHarnessError):
@@ -130,7 +130,7 @@ class ProviderHarnessResult:
 
 
 class ProviderHarness:
-    """Run one stateful NVIDIA agent over a product-supplied Author workspace."""
+    """Run one stateful Provider agent over a product-supplied Author workspace."""
 
     def __init__(
         self,
@@ -430,7 +430,7 @@ class ProviderHarness:
                 emit_turn_line("ok" if tool_failures == 0 else "failed")
 
             raise ProviderHarnessExhaustedError(
-                f"NVIDIA agent did not call an accepted {self.tool_executor.finish_tool_name} "
+                f"Provider agent did not call an accepted {self.tool_executor.finish_tool_name} "
                 f"within {max_turns} turns."
             )
         except BaseException as exc:
@@ -490,15 +490,15 @@ def _extract_function_calls(output: Sequence[Mapping[str, Any]]) -> tuple[_Funct
         arguments = item.get("arguments")
         if not isinstance(call_id, str) or not call_id:
             raise ProviderHarnessError(
-                f"NVIDIA function_call output item {index} is missing call_id."
+                f"Provider function_call output item {index} is missing call_id."
             )
         if not isinstance(name, str) or not name:
-            raise ProviderHarnessError(f"NVIDIA function_call {call_id!r} is missing name.")
+            raise ProviderHarnessError(f"Provider function_call {call_id!r} is missing name.")
         if isinstance(arguments, dict):
             arguments = json.dumps(arguments, ensure_ascii=False, separators=(",", ":"))
         if not isinstance(arguments, str):
             raise ProviderHarnessError(
-                f"NVIDIA function_call {call_id!r} arguments must be JSON text."
+                f"Provider function_call {call_id!r} arguments must be JSON text."
             )
         calls.append(_FunctionCall(call_id=call_id, name=name, arguments=arguments))
     return tuple(calls)
@@ -511,7 +511,8 @@ def _traced_tool_fields(call: _FunctionCall, execution: ProviderToolExecution) -
     reproducible from the repository plus the recorded arguments. Authoring tools and every failed
     call retain the complete local payload so the run's repair loop can be replayed from the trace
     alone. Provider transport error bodies never enter tool payloads, so this retains only locally
-    generated content.
+    generated content. When an oversized result reached the Author reduced, ``output`` keeps the
+    complete local payload and ``output_reduction`` records the sizes and the detail file.
     """
 
     try:
@@ -519,6 +520,9 @@ def _traced_tool_fields(call: _FunctionCall, execution: ProviderToolExecution) -
     except json.JSONDecodeError:
         arguments = call.arguments
     fields: dict[str, Any] = {"arguments": arguments}
+    if execution.reduction is not None:
+        # The Author saw a reduced result; record its sizes and detail file, never new content.
+        fields["output_reduction"] = dict(execution.reduction)
     if call.name in _REFERENCE_READ_TOOLS and execution.payload.get("ok") is True:
         return fields
     fields["output"] = dict(
@@ -538,7 +542,7 @@ def _user_message_content(
 ) -> list[dict[str, Any]]:
     """One user message body: the text followed by any images as high-detail inputs.
 
-    NVIDIA function results are JSON text only, so every image the Author sees — the staged
+    Provider function results are JSON text only, so every image the Author sees — the staged
     inspiration image on the first turn, tool feedback or review composites — travels in a user
     message.
     """
@@ -577,7 +581,9 @@ def image_path_to_data_url(image_path: Path) -> str:
         raise FileNotFoundError(f"Provider image file not found: {path}")
     mime_type, _ = mimetypes.guess_type(path.name)
     if mime_type not in _SUPPORTED_IMAGE_MIME_TYPES:
-        raise ValueError(f"Unsupported NVIDIA image type: {path.name} ({mime_type or 'unknown'}).")
+        raise ValueError(
+            f"Unsupported Provider image type: {path.name} ({mime_type or 'unknown'})."
+        )
     encoded = base64.b64encode(path.read_bytes()).decode("ascii")
     return f"data:{mime_type};base64,{encoded}"
 

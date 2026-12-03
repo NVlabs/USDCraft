@@ -16,16 +16,20 @@
 
 from __future__ import annotations
 
+from array import array
 from math import cos, sin, sqrt
-from typing import Callable, Tuple, cast
+from typing import Callable, Optional, Tuple, cast
 
 import manifold3d as _m3d
+import numpy as np
 
 from .common import _set_manifold_provenance
 from .primitives import MeshGeometry
 
 Vec3 = Tuple[float, float, float]
 _SdfFn = Callable[[float, float, float], float]
+# Vectorised field: (N, 3) points -> (N,) signed distances.
+_SdfVfn = Callable[[np.ndarray], np.ndarray]
 _Bounds = Tuple[Vec3, Vec3]
 
 
@@ -41,6 +45,19 @@ def _smin(a: float, b: float, k: float) -> float:
     """Polynomial smooth minimum (Inigo Quilez); k is the blend radius."""
     h = _clamp01(0.5 + 0.5 * (b - a) / k)
     return b * (1.0 - h) + a * h - k * h * (1.0 - h)
+
+
+def _vsmin(a: np.ndarray, b: np.ndarray, k: float) -> np.ndarray:
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+    return b * (1.0 - h) + a * h - k * h * (1.0 - h)
+
+
+def _both(a: "Sdf", b: "Sdf", combine: Callable[[np.ndarray, np.ndarray], np.ndarray]):
+    """A vectorised combination when both fields are vectorised, else None."""
+    va, vb = a._vfn, b._vfn
+    if va is None or vb is None:
+        return None
+    return lambda p: combine(va(p), vb(p))
 
 
 def _bounds_union(a: _Bounds, b: _Bounds) -> _Bounds:
@@ -65,9 +82,11 @@ class Sdf:
     explicit bounds.
     """
 
-    def __init__(self, fn: _SdfFn, bounds: _Bounds):
+    def __init__(self, fn: _SdfFn, bounds: _Bounds, vfn: Optional[_SdfVfn] = None):
         self._fn = fn
         self.bounds = bounds
+        # Optional vectorised twin of ``fn``; mesh_from_sdf samples a grid with it when present.
+        self._vfn = vfn
 
     def __call__(self, x: float, y: float, z: float) -> float:
         return self._fn(float(x), float(y), float(z))
@@ -77,32 +96,54 @@ class Sdf:
     def union(self, other: "Sdf") -> "Sdf":
         fa, fb = self._fn, other._fn
         return Sdf(
-            lambda x, y, z: min(fa(x, y, z), fb(x, y, z)), _bounds_union(self.bounds, other.bounds)
+            lambda x, y, z: min(fa(x, y, z), fb(x, y, z)),
+            _bounds_union(self.bounds, other.bounds),
+            _both(self, other, np.minimum),
         )
 
     def intersection(self, other: "Sdf") -> "Sdf":
         fa, fb = self._fn, other._fn
-        return Sdf(lambda x, y, z: max(fa(x, y, z), fb(x, y, z)), self.bounds)
+        return Sdf(
+            lambda x, y, z: max(fa(x, y, z), fb(x, y, z)),
+            self.bounds,
+            _both(self, other, np.maximum),
+        )
 
     def difference(self, other: "Sdf") -> "Sdf":
         fa, fb = self._fn, other._fn
-        return Sdf(lambda x, y, z: max(fa(x, y, z), -fb(x, y, z)), self.bounds)
+        return Sdf(
+            lambda x, y, z: max(fa(x, y, z), -fb(x, y, z)),
+            self.bounds,
+            _both(self, other, lambda a, b: np.maximum(a, -b)),
+        )
 
     def smooth_union(self, other: "Sdf", k: float) -> "Sdf":
         k = _positive(k, name="k")
         fa, fb = self._fn, other._fn
         bounds = _bounds_expand(_bounds_union(self.bounds, other.bounds), k)
-        return Sdf(lambda x, y, z: _smin(fa(x, y, z), fb(x, y, z), k), bounds)
+        return Sdf(
+            lambda x, y, z: _smin(fa(x, y, z), fb(x, y, z), k),
+            bounds,
+            _both(self, other, lambda a, b: _vsmin(a, b, k)),
+        )
 
     def smooth_intersection(self, other: "Sdf", k: float) -> "Sdf":
         k = _positive(k, name="k")
         fa, fb = self._fn, other._fn
-        return Sdf(lambda x, y, z: -_smin(-fa(x, y, z), -fb(x, y, z), k), self.bounds)
+        return Sdf(
+            lambda x, y, z: -_smin(-fa(x, y, z), -fb(x, y, z), k),
+            self.bounds,
+            _both(self, other, lambda a, b: -_vsmin(-a, -b, k)),
+        )
 
     def smooth_difference(self, other: "Sdf", k: float) -> "Sdf":
         k = _positive(k, name="k")
         fa, fb = self._fn, other._fn
-        return Sdf(lambda x, y, z: -_smin(-fa(x, y, z), fb(x, y, z), k), self.bounds)
+        return Sdf(
+            lambda x, y, z: -_smin(-fa(x, y, z), fb(x, y, z), k),
+            self.bounds,
+            _both(self, other, lambda a, b: -_vsmin(-a, b, k)),
+        )
 
     # --- transforms -------------------------------------------------------
 
@@ -110,9 +151,12 @@ class Sdf:
         dx, dy, dz = float(dx), float(dy), float(dz)
         fn = self._fn
         (x0, y0, z0), (x1, y1, z1) = self.bounds
+        vfn = self._vfn
+        shift = np.array([dx, dy, dz])
         return Sdf(
             lambda x, y, z: fn(x - dx, y - dy, z - dz),
             ((x0 + dx, y0 + dy, z0 + dz), (x1 + dx, y1 + dy, z1 + dz)),
+            None if vfn is None else (lambda p: vfn(p - shift)),
         )
 
     def scale(self, factor: float) -> "Sdf":
@@ -121,9 +165,11 @@ class Sdf:
         fn = self._fn
         inv = 1.0 / factor
         (x0, y0, z0), (x1, y1, z1) = self.bounds
+        vfn = self._vfn
         return Sdf(
             lambda x, y, z: fn(x * inv, y * inv, z * inv) * factor,
             ((x0 * factor, y0 * factor, z0 * factor), (x1 * factor, y1 * factor, z1 * factor)),
+            None if vfn is None else (lambda p: vfn(p * inv) * factor),
         )
 
     def rotate_x(self, angle: float) -> "Sdf":
@@ -142,10 +188,16 @@ class Sdf:
 
         if axis == 0:
             rotated: _SdfFn = lambda x, y, z: fn(x, c * y + s * z, -s * y + c * z)  # noqa: E731
+            matrix = np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]])
         elif axis == 1:
             rotated = lambda x, y, z: fn(c * x - s * z, y, s * x + c * z)  # noqa: E731
+            matrix = np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
         else:
             rotated = lambda x, y, z: fn(c * x + s * y, -s * x + c * y, z)  # noqa: E731
+            matrix = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+        vfn = self._vfn
+        # Row-vector points times ``matrix`` gives the same inverse rotation as ``rotated``.
+        vrotated = None if vfn is None else (lambda p: vfn(p @ matrix))
 
         corners = [
             (x, y, z)
@@ -161,7 +213,7 @@ class Sdf:
             moved = [(c * x - s * y, s * x + c * y, z) for x, y, z in corners]
         mins = tuple(min(p[i] for p in moved) for i in range(3))
         maxs = tuple(max(p[i] for p in moved) for i in range(3))
-        return Sdf(rotated, cast(_Bounds, (mins, maxs)))
+        return Sdf(rotated, cast(_Bounds, (mins, maxs)), vrotated)
 
     # --- modifiers ----------------------------------------------------------
 
@@ -169,16 +221,23 @@ class Sdf:
         """Offset the surface outward, rounding all edges by ``radius``."""
         radius = _positive(radius, name="radius")
         fn = self._fn
-        return Sdf(lambda x, y, z: fn(x, y, z) - radius, _bounds_expand(self.bounds, radius))
+        vfn = self._vfn
+        return Sdf(
+            lambda x, y, z: fn(x, y, z) - radius,
+            _bounds_expand(self.bounds, radius),
+            None if vfn is None else (lambda p: vfn(p) - radius),
+        )
 
     def shell(self, thickness: float) -> "Sdf":
         """Hollow the solid into a shell of the given wall thickness."""
         thickness = _positive(thickness, name="thickness")
         fn = self._fn
         half = thickness / 2.0
+        vfn = self._vfn
         return Sdf(
             lambda x, y, z: abs(fn(x, y, z)) - half,
             _bounds_expand(self.bounds, half),
+            None if vfn is None else (lambda p: np.abs(vfn(p)) - half),
         )
 
 
@@ -198,6 +257,7 @@ def sdf_sphere(radius: float) -> Sdf:
     return Sdf(
         lambda x, y, z: sqrt(x * x + y * y + z * z) - radius,
         ((-radius, -radius, -radius), (radius, radius, radius)),
+        lambda p: np.sqrt((p * p).sum(axis=1)) - radius,
     )
 
 
@@ -224,7 +284,14 @@ def sdf_box(size: Tuple[float, float, float], *, radius: float = 0.0) -> Sdf:
         inside = min(max(qx, max(qy, qz)), 0.0)
         return outside + inside - radius
 
-    return Sdf(fn, ((-hx, -hy, -hz), (hx, hy, hz)))
+    inner = np.array([ix, iy, iz])
+
+    def vfn(p: np.ndarray) -> np.ndarray:
+        q = np.abs(p) - inner
+        outside = np.sqrt((np.maximum(q, 0.0) ** 2).sum(axis=1))
+        return outside + np.minimum(q.max(axis=1), 0.0) - radius
+
+    return Sdf(fn, ((-hx, -hy, -hz), (hx, hy, hz)), vfn)
 
 
 def sdf_cylinder(radius: float, height: float) -> Sdf:
@@ -241,7 +308,13 @@ def sdf_cylinder(radius: float, height: float) -> Sdf:
         inside = min(max(dr, dz), 0.0)
         return outside + inside
 
-    return Sdf(fn, ((-radius, -radius, -half), (radius, radius, half)))
+    def vfn(p: np.ndarray) -> np.ndarray:
+        dr = np.sqrt(p[:, 0] ** 2 + p[:, 1] ** 2) - radius
+        dz = np.abs(p[:, 2]) - half
+        outside = np.sqrt(np.maximum(dr, 0.0) ** 2 + np.maximum(dz, 0.0) ** 2)
+        return outside + np.minimum(np.maximum(dr, dz), 0.0)
+
+    return Sdf(fn, ((-radius, -radius, -half), (radius, radius, half)), vfn)
 
 
 def sdf_capsule(height: float, radius: float) -> Sdf:
@@ -254,8 +327,12 @@ def sdf_capsule(height: float, radius: float) -> Sdf:
         dz = z - cz
         return sqrt(x * x + y * y + dz * dz) - radius
 
+    def vfn(p: np.ndarray) -> np.ndarray:
+        dz = p[:, 2] - np.clip(p[:, 2], -half, half)
+        return np.sqrt(p[:, 0] ** 2 + p[:, 1] ** 2 + dz**2) - radius
+
     extent = half + radius
-    return Sdf(fn, ((-radius, -radius, -extent), (radius, radius, extent)))
+    return Sdf(fn, ((-radius, -radius, -extent), (radius, radius, extent)), vfn)
 
 
 def sdf_torus(radius: float, tube: float) -> Sdf:
@@ -267,8 +344,12 @@ def sdf_torus(radius: float, tube: float) -> Sdf:
         q = sqrt(x * x + y * y) - radius
         return sqrt(q * q + z * z) - tube
 
+    def vfn(p: np.ndarray) -> np.ndarray:
+        q = np.sqrt(p[:, 0] ** 2 + p[:, 1] ** 2) - radius
+        return np.sqrt(q * q + p[:, 2] ** 2) - tube
+
     extent = radius + tube
-    return Sdf(fn, ((-extent, -extent, -tube), (extent, extent, tube)))
+    return Sdf(fn, ((-extent, -extent, -tube), (extent, extent, tube)), vfn)
 
 
 def sdf_ellipsoid(radii: Tuple[float, float, float]) -> Sdf:
@@ -284,10 +365,109 @@ def sdf_ellipsoid(radii: Tuple[float, float, float]) -> Sdf:
             return -min(rx, ry, rz)
         return k0 * (k0 - 1.0) / k1
 
-    return Sdf(fn, ((-rx, -ry, -rz), (rx, ry, rz)))
+    axes = np.array([rx, ry, rz])
+
+    def vfn(p: np.ndarray) -> np.ndarray:
+        k0 = np.sqrt(((p / axes) ** 2).sum(axis=1))
+        k1 = np.sqrt(((p / axes**2) ** 2).sum(axis=1))
+        safe = np.where(k1 <= 1e-12, 1.0, k1)
+        return np.where(k1 <= 1e-12, -min(rx, ry, rz), k0 * (k0 - 1.0) / safe)
+
+    return Sdf(fn, ((-rx, -ry, -rz), (rx, ry, rz)), vfn)
 
 
 # --- meshing ------------------------------------------------------------------
+
+
+# Points evaluated per vectorised batch while sampling a field on its grid.
+_SAMPLE_BATCH = 1 << 20
+# Largest sampled grid: its float64 values, interpolation buffers and lookup table stay within
+# about half a gigabyte (a 20 cm field at 2 mm edges).
+_MAX_SAMPLED_POINTS = 16_000_000
+
+
+def _evaluate(vfn: _SdfVfn, points: np.ndarray) -> np.ndarray:
+    out = np.empty(len(points))
+    for start in range(0, len(points), _SAMPLE_BATCH):
+        out[start : start + _SAMPLE_BATCH] = vfn(points[start : start + _SAMPLE_BATCH])
+    return out
+
+
+def _grid_points(axes: list[np.ndarray], index: np.ndarray) -> np.ndarray:
+    """Coordinates of flat x-major grid indices."""
+    ny, nz = len(axes[1]), len(axes[2])
+    i, rest = np.divmod(index, ny * nz)
+    j, k = np.divmod(rest, nz)
+    return np.column_stack([axes[0][i], axes[1][j], axes[2][k]])
+
+
+def _sampled_field(vfn: _SdfVfn, bounds: _Bounds, spacing: float) -> _SdfFn:
+    """``vfn`` sampled once on a regular grid, read back by trilinear interpolation.
+
+    manifold3d calls its field once per grid point in Python; a field tree of a few dozen primitives
+    costs tens of microseconds per call, an interpolated lookup a few. Sampling at a third of
+    the meshing edge length keeps the interpolated surface within a small fraction of an edge of
+    the exact one (a 2.5 mm shell lost under 1 % of its volume at 2 mm edges). The field is
+    first sampled four times coarser; only fine points near the surface are evaluated exactly,
+    the rest take the coarse interpolation, whose sign is already right there.
+    """
+    (x0, y0, z0), (x1, y1, z1) = bounds
+    coarse_factor = 4
+    pad = 2.0 * coarse_factor * spacing
+    origin = np.array([x0 - pad, y0 - pad, z0 - pad])
+    span = np.array([x1, y1, z1]) + pad - origin
+    coarse = coarse_factor * spacing
+    ccounts = np.ceil(span / coarse).astype(int) + 1
+    counts = (ccounts - 1) * coarse_factor + 1
+    nx, ny, nz = (int(c) for c in counts)
+    caxes = [origin[i] + coarse * np.arange(ccounts[i]) for i in range(3)]
+    axes = [origin[i] + spacing * np.arange(counts[i]) for i in range(3)]
+
+    cgrid = np.stack(np.meshgrid(*caxes, indexing="ij"), axis=-1).reshape(-1, 3)
+    cvalues = _evaluate(vfn, cgrid).reshape(*(int(c) for c in ccounts))
+    # Fine values from the coarse grid by trilinear interpolation, separably per axis.
+    weights = []
+    for n in range(3):
+        t = np.arange(counts[n]) / coarse_factor
+        low = np.minimum(t.astype(int), ccounts[n] - 2)
+        weights.append((low, t - low))
+    (ix, tx), (iy, ty), (iz, tz) = weights
+    v = cvalues[ix] * (1 - tx)[:, None, None] + cvalues[ix + 1] * tx[:, None, None]
+    v = v[:, iy] * (1 - ty)[None, :, None] + v[:, iy + 1] * ty[None, :, None]
+    v = v[:, :, iz] * (1 - tz)[None, None, :] + v[:, :, iz + 1] * tz[None, None, :]
+    values = v.reshape(-1)
+    # Exact values within a coarse cell diagonal of the surface (a distance field changes by at
+    # most the distance travelled, so farther points cannot reach the zero level).
+    near = np.flatnonzero(np.abs(values) < 1.8 * coarse)
+    values[near] = _evaluate(vfn, _grid_points(axes, near))
+    table = array("d")
+    table.frombytes(values.tobytes())
+    ox, oy, oz = (float(c) for c in origin)
+    inv = 1.0 / spacing
+    sy, sx = nz, ny * nz
+    mx, my, mz = nx - 2, ny - 2, nz - 2
+
+    def field(x: float, y: float, z: float) -> float:
+        fx, fy, fz = (x - ox) * inv, (y - oy) * inv, (z - oz) * inv
+        i, j, k = int(fx), int(fy), int(fz)
+        i = 0 if i < 0 else (mx if i > mx else i)
+        j = 0 if j < 0 else (my if j > my else j)
+        k = 0 if k < 0 else (mz if k > mz else k)
+        tx, ty, tz = fx - i, fy - j, fz - k
+        a = i * sx + j * sy + k
+        c000, c001 = table[a], table[a + 1]
+        c010, c011 = table[a + sy], table[a + sy + 1]
+        c100, c101 = table[a + sx], table[a + sx + 1]
+        c110, c111 = table[a + sx + sy], table[a + sx + sy + 1]
+        c00 = c000 + (c001 - c000) * tz
+        c01 = c010 + (c011 - c010) * tz
+        c10 = c100 + (c101 - c100) * tz
+        c11 = c110 + (c111 - c110) * tz
+        c0 = c00 + (c01 - c00) * ty
+        c1 = c10 + (c11 - c10) * ty
+        return c0 + (c1 - c0) * tx
+
+    return field
 
 
 def mesh_from_sdf(
@@ -312,6 +492,16 @@ def mesh_from_sdf(
         raise ValueError("bounds must span a positive volume")
 
     fn = sdf._fn
+    if sdf._vfn is not None:
+        # Sample at a third of the edge length, or half or the full edge when that grid would be
+        # too large; past that the point-by-point field keeps memory bounded. The point-by-point
+        # field took 100-250 s for 20-60 cm plush bodies at 1-4 mm edges that the full-edge grid
+        # meshes in 10-20 s to within 0.1 % of the faces.
+        volume = (x1 - x0) * (y1 - y0) * (z1 - z0)
+        for spacing in (edge_length / 3.0, edge_length / 2.0, edge_length):
+            if volume / spacing**3 <= _MAX_SAMPLED_POINTS:
+                fn = _sampled_field(sdf._vfn, bounds, spacing)
+                break
     # manifold3d expects positive-inside; Sdf uses the conventional
     # negative-inside, so flip the sign at the boundary.
     manifold = _m3d.Manifold.level_set(

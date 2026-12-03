@@ -97,6 +97,14 @@ def build_object_model() -> ArticulatedObject:
         name="neck",
     )
     base_unit.inertial = Inertial.from_geometry(Box((0.35, 0.22, 0.39)), mass=6.0)
+    # Lift it by the back of the neck, 18 cm up the column, where it is 8 cm deep.
+    model.interaction(
+        "pick_up",
+        "pick",
+        "base_unit",
+        point=(-0.06 - 0.04, 0.0, 0.04 + 0.18),
+        approach=(1.0, 0.0, 0.0),
+    )
 
     bowl = model.part("bowl")
     outer_prof = [(0.02, 0.0), (0.06, 0.01), (0.1, 0.06), (0.1, 0.15), (0.105, 0.16)]

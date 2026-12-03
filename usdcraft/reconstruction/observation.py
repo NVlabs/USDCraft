@@ -77,18 +77,25 @@ def resolve_observation_runtime(
     )
 
 
-def _observation_profile(*, agent_name: str = "Codex") -> ObservationTaskProfile:
+def _observation_profile(
+    *, agent_name: str = "Codex", target_outlined: bool = False
+) -> ObservationTaskProfile:
     """Build the Reconstruction semantic parameters for the shared observation task text.
 
     ``agent_name`` names the transport in the agent's self-description (``"Codex"`` for the Codex
     arm; empty for the Provider arm, whose agent is simply the Image-Observation Agent). The
     semantic image is the reconstruction target's semantic record, so its evidence bullet names
-    the image as the subject's semantic record.
+    the image as the subject's semantic record. ``target_outlined`` describes a whole-scene photo
+    whose subject is the one object outlined in magenta.
     """
 
     agent = f"{agent_name.strip()} " if agent_name.strip() else ""
     semantic_bullet = (
-        "- Attached image 1 is the single semantic image of the subject being reconstructed."
+        "- Attached image 1 is the whole photographed scene; the primary subject being"
+        " reconstructed is\n  the single object outlined in magenta. Other objects, the table"
+        " and the background are\n  context, not subject Parts. It is the only semantic channel."
+        if target_outlined
+        else "- Attached image 1 is the single semantic image of the subject being reconstructed."
         " It is\n  the only semantic channel."
     )
     return ObservationTaskProfile(
@@ -131,21 +138,26 @@ corrected inventory.""",
     )
 
 
-def build_image_observation_task(*, agent_name: str = "Codex") -> str:
+def build_image_observation_task(
+    *, agent_name: str = "Codex", target_outlined: bool = False
+) -> str:
     """Build the complete task for the observation-only clean-context subagent."""
 
-    return build_observation_task(_observation_profile(agent_name=agent_name))
+    return build_observation_task(
+        _observation_profile(agent_name=agent_name, target_outlined=target_outlined)
+    )
 
 
 def build_image_observation_review_task(
     *,
     inventory_text: str,
     agent_name: str = "Codex",
+    target_outlined: bool = False,
 ) -> str:
     """Build the add-and-sharpen review task for the observation-review clean-context subagent."""
 
     return build_observation_review_task(
-        _observation_profile(agent_name=agent_name),
+        _observation_profile(agent_name=agent_name, target_outlined=target_outlined),
         inventory_text=inventory_text,
     )
 
@@ -159,6 +171,7 @@ def run_image_observation(
     executable: str | None = None,
     environ: Mapping[str, str] | None = None,
     process_runner: ObservationProcessRunner = _default_process_runner,
+    target_outlined: bool = False,
 ) -> ImageObservationArtifacts:
     """Run one clean-context Reconstruction observation Agent through the shared Codex engine.
 
@@ -168,10 +181,12 @@ def run_image_observation(
     """
 
     def build_task(staged_names: Sequence[str]) -> str:
-        return build_image_observation_task()
+        return build_image_observation_task(target_outlined=target_outlined)
 
     def build_review_task(staged_names: Sequence[str], inventory_text: str) -> str:
-        return build_image_observation_review_task(inventory_text=inventory_text)
+        return build_image_observation_review_task(
+            inventory_text=inventory_text, target_outlined=target_outlined
+        )
 
     return run_image_observation_via_codex(
         image_paths=[Path(semantic_image_path)],
@@ -210,8 +225,9 @@ def run_image_observation_via_provider(
     config: Any,
     cancellation_event: Event | None = None,
     client: Any | None = None,
+    target_outlined: bool = False,
 ) -> ImageObservationArtifacts:
-    """Run the Reconstruction observation Agent through the shared NVIDIA Provider transport.
+    """Run the Reconstruction observation Agent through the shared Provider transport.
 
     Only the semantic image travels in the user message. Task wording, schema, review merge and
     publishing are shared with the Codex arm; only the transport differs.
@@ -220,9 +236,11 @@ def run_image_observation_via_provider(
     return _run_image_observation_via_provider(
         image_paths=[Path(semantic_image_path)],
         output_dir=output_dir,
-        build_task=lambda: build_image_observation_task(agent_name=""),
+        build_task=lambda: build_image_observation_task(
+            agent_name="", target_outlined=target_outlined
+        ),
         build_review_task=lambda inventory_text: build_image_observation_review_task(
-            inventory_text=inventory_text, agent_name=""
+            inventory_text=inventory_text, agent_name="", target_outlined=target_outlined
         ),
         manifest_schema=OBSERVATION_MANIFEST_SCHEMA,
         scope="reconstruction_image_observation",

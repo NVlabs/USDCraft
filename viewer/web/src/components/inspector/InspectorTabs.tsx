@@ -36,6 +36,7 @@ import {
 import { defaultRenderOptions, type RenderOptions } from "@/components/viewer3d/useRenderOptions";
 import type { SnapshotExporter } from "@/components/viewer3d/SceneCanvas";
 import type { UrdfSpec } from "@/components/viewer3d/urdf-parser";
+import type { PhysicsSummary } from "@/lib/types";
 
 const CodePanel = lazyWithChunkReload(() =>
   import("@/components/inspector/CodePanel").then((module) => ({
@@ -61,6 +62,11 @@ export type InspectorTabsProps = {
   onActiveTabChange?: (tab: InspectorPanelTab) => void;
   inputsContent?: ReactNode;
   diagnosticsContent?: ReactNode;
+  interactionContent?: ReactNode;
+  simulationContent?: ReactNode;
+  /** True while a simulation plays: the Model tab's joint controls are off. */
+  jointsLocked?: boolean;
+  physicsSummary?: PhysicsSummary | null;
   recordAdapter?: InspectorRecordAdapter;
   renderExtraSections?: readonly RenderOptionsExtraSection[];
   collisionSupport?: {
@@ -94,6 +100,10 @@ export function InspectorTabs({
   onActiveTabChange,
   inputsContent,
   diagnosticsContent,
+  interactionContent,
+  simulationContent,
+  jointsLocked = false,
+  physicsSummary = null,
   recordAdapter,
   renderExtraSections = [],
   collisionSupport = null,
@@ -118,10 +128,14 @@ export function InspectorTabs({
     metadata: "Runtime",
     inputs: "Evidence",
     diagnostics: "Diagnostics",
+    interactions: "Interaction",
+    simulation: "Simulation",
   };
   const hasInputs = inputsContent !== undefined;
   const hasDiagnostics = diagnosticsContent !== undefined;
-  const tabs = inspectorTabs(hasInputs, hasDiagnostics);
+  const hasInteractions = interactionContent !== undefined;
+  const hasSimulation = simulationContent !== undefined;
+  const tabs = inspectorTabs(hasInputs, hasDiagnostics, hasInteractions, hasSimulation);
   const selectedInspectorTab = activeTab ?? localPanelTab ?? generationInspectorTab;
   const selectedRecordId = recordAdapter?.recordId ?? generationRecordId;
 
@@ -132,7 +146,12 @@ export function InspectorTabs({
       return;
     }
     if (activeTab !== undefined) return;
-    if (nextTab === "inputs" || nextTab === "diagnostics") {
+    if (
+      nextTab === "inputs" ||
+      nextTab === "diagnostics" ||
+      nextTab === "interactions" ||
+      nextTab === "simulation"
+    ) {
       setLocalPanelTab(nextTab);
       return;
     }
@@ -166,6 +185,8 @@ export function InspectorTabs({
           onJointChange={onJointChange}
           onResetAll={onResetAll}
           recordAdapter={recordAdapter}
+          physicsSummary={physicsSummary}
+          jointsLocked={jointsLocked}
         />
       </TabsContent>
 
@@ -198,6 +219,18 @@ export function InspectorTabs({
       {hasInputs ? (
         <TabsContent value="inputs" className="min-h-0 flex-1 overflow-hidden">
           {inputsContent}
+        </TabsContent>
+      ) : null}
+
+      {hasInteractions ? (
+        <TabsContent value="interactions" className="min-h-0 flex-1 overflow-hidden">
+          {interactionContent}
+        </TabsContent>
+      ) : null}
+
+      {hasSimulation ? (
+        <TabsContent value="simulation" className="min-h-0 flex-1 overflow-hidden">
+          {simulationContent}
         </TabsContent>
       ) : null}
 

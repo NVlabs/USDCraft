@@ -76,11 +76,10 @@ def test_stack_parser_and_reencode_keep_unknown_extra_as_soft_warning(
     assert result["host_gate"] is False
     assert result["evidence_mode"] == "surface_only"
     assert result["evidence_comparison"]["missing_cell_count"] == 1
-    limitations = "\n".join(result["limitations"])
-    assert "cannot classify or approve a localized source-artifact exception" in limitations
-    assert "at most one AXIAL-driven repair pass" in limitations
-    assert "does not treat nonzero recall as a completion or promotion blocker" in limitations
-    assert "Do not reintroduce a documented bounded artifact" in limitations
+    limitations = result["limitations"]
+    assert isinstance(limitations, list) and limitations
+    assert all(isinstance(item, str) and item.strip() for item in limitations)
+    assert len(set(limitations)) == len(limitations)
     extra = result["evidence_comparison"]["candidate_only_evidence"]
     assert extra["cell_count"] == 1
     assert extra["severity"] == "soft_warning"

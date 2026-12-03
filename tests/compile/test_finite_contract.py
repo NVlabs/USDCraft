@@ -82,13 +82,25 @@ object_model = build_object_model()
 @pytest.mark.parametrize(
     "mutation",
     (
-        'object.__setattr__(base_visual.geometry, "size", (float("nan"), 0.2, 0.2))',
-        'object.__setattr__(base_visual.origin, "xyz", (float("nan"), 0.0, 0.0))',
-        'paint.rgba = (float("nan"), 0.2, 0.3, 1.0)',
-        'object.__setattr__(follower.mimic, "multiplier", float("nan"))',
+        pytest.param(
+            'object.__setattr__(base_visual.geometry, "size", (float("nan"), 0.2, 0.2))',
+            id="box",
+        ),
+        pytest.param(
+            'object.__setattr__(base_visual.origin, "xyz", (float("nan"), 0.0, 0.0))',
+            id="visual-origin",
+        ),
+        pytest.param(
+            'paint.rgba = (float("nan"), 0.2, 0.3, 1.0)',
+            id="material",
+        ),
+        pytest.param(
+            'object.__setattr__(follower.mimic, "multiplier", float("nan"))',
+            id="mimic",
+        ),
     ),
-    ids=("box", "visual-origin", "material", "mimic"),
 )
+@pytest.mark.usefixtures("in_process_compile")
 def test_final_compile_rejects_mutated_nonfinite_serialized_values(
     tmp_path: Path,
     mutation: str,

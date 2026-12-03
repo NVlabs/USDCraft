@@ -34,7 +34,7 @@ function reconstructionDetail(
       agent_harness: "provider",
       runtime_source: "nvidia-chat-completions-api",
       api_style: "chat-completions",
-      model_id: "azure/openai/gpt-6-astra",
+      model_id: "openai/openai/gpt-6.2-astra",
       reasoning_effort: "low",
       thinking_level: "low",
       image_observation: "external_inventory",
@@ -63,7 +63,7 @@ describe("run settings", () => {
       value: "Chat Completions API",
       hint: "nvidia-chat-completions-api",
     });
-    expect(rows.model.value).toBe("azure/openai/gpt-6-astra");
+    expect(rows.model.value).toBe("openai/openai/gpt-6.2-astra");
     expect(rows.effort.value).toBe("low");
     expect(rows["image-observation"].value).toBe("external inventory");
     expect(rows.turns).toMatchObject({ label: "Turns / budget", value: "19 / 80" });

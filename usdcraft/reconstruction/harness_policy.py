@@ -28,7 +28,7 @@ DEFAULT_MAX_TURNS = 80
 
 @dataclass(frozen=True, slots=True)
 class ReconstructionHarnessPolicy:
-    image_observation: bool = True
+    image_observation: bool = False
     # The Provider Author turn budget. None on the Codex arm, which has no turn limit; the recorded
     # harness then carries no ``max_turns`` at all.
     max_turns: int | None = DEFAULT_MAX_TURNS
@@ -42,7 +42,7 @@ class ReconstructionHarnessPolicy:
 
 def resolve_harness_policy(
     *,
-    image_observation: bool = True,
+    image_observation: bool = False,
     max_turns: int | None = None,
     turn_budget: bool = True,
 ) -> ReconstructionHarnessPolicy:

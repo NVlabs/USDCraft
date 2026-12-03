@@ -178,6 +178,24 @@ class TestContextCoreMixin:
             aliases.add(prefix)
         return aliases
 
+    def _rod_neighbours(self, overlap: GeometryOverlap) -> bool:
+        """Two consecutive segments of one rod: their capsules meet at the joint between them
+        and overlap on the inside of a bend by construction (a 6 mm chain bent into a net's U)."""
+        parts = self._parts_by_name()
+        metas = [
+            getattr(parts.get(name), "meta", None) for name in (overlap.link_a, overlap.link_b)
+        ]
+        if not all(isinstance(meta, dict) and meta.get("usdcraft:rod") for meta in metas):
+            return False
+        first, second = cast(List[Dict[str, Any]], metas)
+        return first.get("usdcraft:flexibleMember") == second.get("usdcraft:flexibleMember") and (
+            abs(
+                int(first.get("usdcraft:segmentIndex", -9))
+                - int(second.get("usdcraft:segmentIndex", 9))
+            )
+            == 1
+        )
+
     def _overlap_is_allowed(self, overlap: GeometryOverlap) -> bool:
         key = _pair_key(overlap.link_a, overlap.link_b)
         for allowed_key, elem_a, elem_b, _reason in self._allow_elems:

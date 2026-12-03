@@ -803,3 +803,55 @@ def test_early_tool_results_carry_no_turn_budget_note(tmp_path: Path) -> None:
         ]
     )
     assert "turns_remaining" not in first_output and "host_note" not in first_output
+
+
+def test_several_calls_in_one_turn_run_in_order_and_each_gets_its_output(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    client = _ScriptedClient(
+        [
+            [
+                _call("call_read_model", "read_file", {"path": "model.py"}),
+                _call("call_write", "write_model", {"content": "value = 3\n"}),
+                _call("call_check", "check_model", {}),
+                _call("call_compile", "compile_model", {}),
+            ],
+            [
+                _call(
+                    "call_finish",
+                    "finish_generation",
+                    {"status": "complete", "summary": "model ready"},
+                )
+            ],
+        ]
+    )
+    checked: list[str] = []
+    executor = ProviderToolExecutor(
+        finish_tool_name="finish_generation",
+        workspace=workspace,
+        check_runner=lambda path: (
+            checked.append(path.read_text()) or ProviderToolResult.ok("checks passed")
+        ),
+        compile_runner=lambda _path, _output, *, render: ProviderToolResult.ok({"ok": True}),
+    )
+
+    result = run_provider_harness(
+        progress_label="Provider Generation",
+        prompt="shared generation prompt",
+        workspace=workspace,
+        client=client,
+        tool_executor=executor,
+    )
+
+    assert result.status == "complete"
+    assert result.turn_count == 2
+    assert result.tool_call_count == 5
+    # The check ran on the model written earlier in the same turn.
+    assert checked == ["value = 3\n"]
+    outputs = [item for item in client.inputs[1] if item.get("type") == "function_call_output"]
+    assert [item["call_id"] for item in outputs] == [
+        "call_read_model",
+        "call_write",
+        "call_check",
+        "call_compile",
+    ]
+    assert all(json.loads(item["output"])["ok"] is True for item in outputs)

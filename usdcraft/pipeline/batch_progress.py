@@ -54,6 +54,7 @@ class ProviderBatchProgressEvent:
     record_id: str | None = None
     error_type: str | None = None
     succeeded: int | None = None
+    blocked: int | None = None
     failed: int | None = None
 
 

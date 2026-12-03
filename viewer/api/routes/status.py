@@ -18,10 +18,10 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from viewer.api.dependencies import ReadOnlyDep, ViewerStoreDep
-from viewer.api.schemas import HealthResponse, ViewerBootstrapResponse
+from viewer.api.schemas import HealthResponse, SimulationStatusResponse, ViewerBootstrapResponse
 
 router = APIRouter()
 
@@ -32,8 +32,17 @@ async def health() -> HealthResponse:
 
 
 @router.get("/api/status", response_model=HealthResponse)
-async def status(store: ViewerStoreDep, read_only: ReadOnlyDep) -> HealthResponse:
-    return HealthResponse(repo_root=store.repo_root.as_posix(), read_only=read_only)
+async def status(store: ViewerStoreDep, read_only: ReadOnlyDep, request: Request) -> HealthResponse:
+    service = getattr(request.app.state, "simulation_service", None)
+    simulation = SimulationStatusResponse()
+    if service is not None:
+        info = await asyncio.to_thread(service.info)
+        simulation = SimulationStatusResponse(
+            enabled=info.enabled, reason=info.reason, engine_versions=info.versions, gpu=info.gpu
+        )
+    return HealthResponse(
+        repo_root=store.repo_root.as_posix(), read_only=read_only, simulation=simulation
+    )
 
 
 @router.get("/api/bootstrap", response_model=ViewerBootstrapResponse)

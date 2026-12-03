@@ -43,7 +43,7 @@ def build_generation_tool_schemas() -> tuple[dict[str, Any], ...]:
         {
             "type": "function",
             "name": "validate_model",
-            "description": "Default complete candidate checkpoint: check, compile and render q=0 in one call. Stops on code/export failure. ok reports check/compile success; diagnostics_complete reports render execution, not visual quality. Inspect the attached candidate before repairing. Use individual tools for targeted checks or additional views. validation_state reports author revision coverage, not visual acceptance.",
+            "description": "Complete candidate checkpoint: check, compile and render a q=0 sheet (requested, front, side and top views) in one call. Stops on code/export failure. ok reports check/compile success; diagnostics_complete reports render execution, not visual quality. Inspect the attached candidate before repairing. After an edit, write_model or apply_patch with validate: true runs this same checkpoint in the edit call; call validate_model directly to re-validate without editing. Use individual tools for targeted checks or additional views. validation_state reports author revision coverage, not visual acceptance.",
             "strict": True,
             "parameters": {
                 "type": "object",
@@ -55,7 +55,7 @@ def build_generation_tool_schemas() -> tuple[dict[str, Any], ...]:
         {
             "type": "function",
             "name": "render_candidate",
-            "description": "Inspect the current compiled candidate at a camera and joint pose. Returns images to this Author conversation; on image runs the original reference precedes the candidate. Compile after edits first. Angles are degrees; joint positions are radians/metres. This is output feedback, not target evidence or a physics test.",
+            "description": "Inspect the current compiled candidate at a camera and joint pose. Returns images to this Author conversation; on image runs the original reference precedes the candidate. Compile after edits first. Angles are degrees; joint positions are radians/metres. mode: material (authored appearance, default), shape (matte clay, for silhouette and form) or parts (one flat colour per part). sheet: true adds front, side and top views in one 2x2 image. focus: a part or visual name to frame alone. Each view's caption gives its camera and the framed geometry's bounds in mm. This is output feedback, not target evidence or a physics test.",
             "strict": True,
             "parameters": {
                 "type": "object",
@@ -63,6 +63,12 @@ def build_generation_tool_schemas() -> tuple[dict[str, Any], ...]:
                 "properties": {
                     "azimuth": {"type": "number"},
                     "elevation": {"type": "number", "minimum": -90, "maximum": 90},
+                    "mode": {
+                        "type": ["string", "null"],
+                        "enum": ["material", "shape", "parts", None],
+                    },
+                    "sheet": {"type": ["boolean", "null"]},
+                    "focus": {"type": ["string", "null"]},
                     "joints": {
                         "type": "array",
                         "items": {
@@ -76,7 +82,7 @@ def build_generation_tool_schemas() -> tuple[dict[str, Any], ...]:
                         },
                     },
                 },
-                "required": ["azimuth", "elevation", "joints"],
+                "required": ["azimuth", "elevation", "mode", "sheet", "focus", "joints"],
             },
         },
     )
@@ -101,14 +107,31 @@ class GenerationToolExecutor(ProviderToolExecutor):
         )
 
     def execute(self, name: str, arguments: Mapping[str, Any]) -> ProviderToolExecution:
-        return self.track_validation(
+        return self.reduce_oversized(
             name,
-            self._execute(name, arguments),
-            {
-                "check_model": "check",
-                "compile_model": "compile",
-                "render_candidate": "render",
-            },
+            self.track_validation(
+                name,
+                self._execute(name, arguments),
+                {
+                    "check_model": "check",
+                    "compile_model": "compile",
+                    "render_candidate": "render",
+                },
+            ),
+        )
+
+    def candidate_checkpoint(self) -> ProviderToolExecution:
+        """Check, compile and render the default q=0 candidate sheet."""
+        return self.validate_candidate(
+            [
+                (
+                    "render",
+                    lambda: self._execute(
+                        "render_candidate",
+                        {"azimuth": 45, "elevation": 30, "joints": [], "sheet": True},
+                    ),
+                ),
+            ]
         )
 
     def validation_state(self, stages: tuple[str, ...] = ()) -> dict[str, Any]:
@@ -120,16 +143,7 @@ class GenerationToolExecutor(ProviderToolExecutor):
         if name == "validate_model":
             if arguments:
                 return ProviderToolExecution(self._error("validate_model accepts no arguments."))
-            return self.validate_candidate(
-                [
-                    (
-                        "render",
-                        lambda: self._execute(
-                            "render_candidate", {"azimuth": 45, "elevation": 30, "joints": []}
-                        ),
-                    ),
-                ]
-            )
+            return self.candidate_checkpoint()
         if name != "render_candidate":
             return super().execute(name, arguments)
         if self.compile_success_revision != self.revision:
@@ -138,8 +152,12 @@ class GenerationToolExecutor(ProviderToolExecutor):
             )
         self.render_calls += 1
         try:
-            if set(arguments) != {"azimuth", "elevation", "joints"}:
-                raise ValueError("render_candidate requires azimuth, elevation and joints")
+            required = {"azimuth", "elevation", "joints"}
+            if not required <= set(arguments) <= required | {"mode", "sheet", "focus"}:
+                raise ValueError(
+                    "render_candidate takes azimuth, elevation, joints and optional mode, sheet, "
+                    "focus"
+                )
             positions = {}
             for joint in arguments["joints"]:
                 if set(joint) != {"name", "position"} or joint["name"] in positions:
@@ -155,6 +173,9 @@ class GenerationToolExecutor(ProviderToolExecutor):
                 azimuth=float(arguments["azimuth"]),
                 elevation=float(arguments["elevation"]),
                 joint_positions=positions,
+                mode=arguments.get("mode") or "material",
+                sheet=bool(arguments.get("sheet")),
+                focus=arguments.get("focus") or None,
             )
             result["revision"] = self.revision
             images = tuple(Path(p) for p in result["images"])

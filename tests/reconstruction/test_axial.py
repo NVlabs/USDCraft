@@ -183,6 +183,28 @@ def box_observation() -> AxialObservation:
     return observation
 
 
+@pytest.fixture(scope="module")
+def box_and_plane_observation() -> AxialObservation:
+    """One default observation of the closed box plus an open Z plane, shared read-only."""
+    observation = build_axial_observation(_scene(_box(), _plane(2)))
+    for array in (observation.micro_volume, observation.stack.volume):
+        array.flags.writeable = False
+    return observation
+
+
+def _point_scene() -> NormalizedSourceScene:
+    """Four exact point samples: the cheapest scene that still runs the full AXIAL build."""
+    points = np.asarray(
+        (
+            (-0.5, -0.2, 0.0),
+            (0.5, -0.2, 0.0),
+            (0.5, 0.2, 0.8),
+            (-0.5, 0.2, 0.8),
+        )
+    )
+    return _scene(_point_component("scan", points))
+
+
 def test_default_observation_rejects_budgets_above_the_32_kib_hard_maximum() -> None:
     scene = _scene(_box())
 
@@ -219,9 +241,9 @@ def test_closed_mesh_is_surface_only_and_center_cell_remains_unknown(
     assert "MICRO_ENVELOPE_Z192" not in observation.agent_core
 
 
-@pytest.mark.slow
 def test_unresolved_semantic_front_is_not_inferred_from_front_projection() -> None:
-    scene = _scene(_box())
+    # Semantic-front resolution reads only the normalized frame, never the geometry.
+    scene = _point_scene()
     unresolved = replace(
         scene,
         frame=replace(scene.frame, front_axis=None, front_axis_source="unresolved"),
@@ -233,6 +255,7 @@ def test_unresolved_semantic_front_is_not_inferred_from_front_projection() -> No
     assert "semantic_front: unresolved" in observation.agent_core
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("axis", (0, 1, 2))
 def test_each_axial_open_plane_survives_as_surface_hit_bands(axis: int) -> None:
     observation = build_axial_observation(_scene(_plane(axis)))
@@ -253,36 +276,15 @@ def test_each_axial_open_plane_survives_as_surface_hit_bands(axis: int) -> None:
 
 
 @pytest.mark.slow
-def test_closed_and_open_meshes_share_one_surface_only_channel() -> None:
-    observation = build_axial_observation(_scene(_box(), _plane(2)))
+def test_closed_and_open_meshes_share_one_surface_only_channel(
+    box_and_plane_observation: AxialObservation,
+) -> None:
+    observation = box_and_plane_observation
 
     assert {item.evidence_kind for item in observation.classifications} == {"surface_hit_band"}
     assert not np.any(observation.micro_volume & ~SURFACE_BIT)
     assert np.any(observation.micro_volume & SURFACE_BIT)
     assert "global_free_space=false" in observation.agent_core
-
-
-@pytest.mark.slow
-def test_source_topology_can_forbid_solid_inference_for_closed_looking_faces() -> None:
-    box = _box()
-    assert box.faces is not None
-    declared_open = replace(
-        box,
-        topology=_topology(
-            "open_surface",
-            vertex_count=len(box.vertices),
-            triangle_count=len(box.faces),
-            closed=False,
-        ),
-    )
-
-    observation = build_axial_observation(_scene(declared_open))
-
-    assert observation.classifications[0].evidence_kind == "surface_hit_band"
-    assert observation.classifications[0].reason == (
-        "reconstruction_mesh_surface_only_interior_unknown"
-    )
-    assert not np.any(observation.micro_volume & ~SURFACE_BIT)
 
 
 def test_mesh_cannot_claim_solid_authority_from_watertightness_or_a_forged_flag() -> None:
@@ -292,10 +294,10 @@ def test_mesh_cannot_claim_solid_authority_from_watertightness_or_a_forged_flag(
         build_axial_observation(_scene(forged))
 
 
-@pytest.mark.slow
-def test_topology_and_odd_ray_parity_do_not_change_surface_only_semantics(
+def test_closed_topology_and_odd_ray_parity_never_establish_solid_fill(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Watertight topology and an odd per-ray hit count leave a closed box surface-only."""
     original = axial._cast_mesh_hits
 
     def odd_front(component, frame, spec):  # type: ignore[no-untyped-def]
@@ -306,13 +308,34 @@ def test_topology_and_odd_ray_parity_do_not_change_surface_only_semantics(
         return hits
 
     monkeypatch.setattr(axial, "_cast_mesh_hits", odd_front)
-    observation = build_axial_observation(_scene(_box()))
+    closed = _box("closed")
+    assert closed.faces is not None
+    declared_open = replace(
+        _box("declared_open"),
+        topology=_topology(
+            "open_surface",
+            vertex_count=len(closed.vertices),
+            triangle_count=len(closed.faces),
+            closed=False,
+        ),
+    )
+    for component in (closed, declared_open):
+        components = axial._scene_components(_scene(component))
+        frame = axial.build_grid_frame(
+            components[0].vertices.min(axis=0),
+            components[0].vertices.max(axis=0),
+            longest_axis_cells=32,
+            block_cells=16,
+        )
 
-    classification = observation.classifications[0]
-    assert classification.evidence_kind == "surface_hit_band"
-    assert classification.reason == "reconstruction_mesh_surface_only_interior_unknown"
-    assert not np.any(observation.micro_volume & ~SURFACE_BIT)
-    assert np.any(observation.micro_volume & SURFACE_BIT)
+        volume, classifications = axial._build_micro_evidence(components, frame)
+
+        assert [item.evidence_kind for item in classifications] == ["surface_hit_band"]
+        assert classifications[0].reason == "reconstruction_mesh_surface_only_interior_unknown"
+        assert not np.any(volume & ~SURFACE_BIT)
+        assert np.any(volume & SURFACE_BIT)
+        center = tuple(int(value // 2) for value in frame.dimensions)
+        assert volume[center] == 0
 
 
 def test_point_samples_are_exact_surface_evidence_and_order_independent() -> None:
@@ -585,12 +608,12 @@ def test_micro_slice_bounds_section_is_never_omitted(
     assert np.array_equal(parsed.volume, observation.stack.volume)
 
 
-@pytest.mark.slow
 def test_complete_core_fails_after_trying_every_stack_resolution() -> None:
+    # No core fits one byte whatever the geometry, so every candidate is tried and priced.
     with pytest.raises(
         ValueError, match="no AXIAL slice stack keeps the stack-bound core"
     ) as caught:
-        build_axial_observation(_scene(_box()), core_byte_budget=1)
+        build_axial_observation(_point_scene(), core_byte_budget=1)
 
     # The error lists the cost of every candidate resolution it tried.
     for resolution in STACK_RESOLUTION_CANDIDATES:
@@ -615,7 +638,6 @@ def _rod(component_id: str, start, end, radius: float = 0.02):
 def test_member_track_follows_a_diagonal_rod() -> None:
     scene = _scene(
         _rod("rod", (-0.30, -0.10, -0.50), (0.30, 0.10, 0.50)),
-        _box("anchor"),
     )
     observation = build_axial_observation(scene)
     summary = observation.member_tracks
@@ -637,7 +659,6 @@ def test_member_track_splits_at_a_joint() -> None:
     scene = _scene(
         _rod("lower", (0.0, 0.0, -0.60), (0.0, 0.0, 0.0)),
         _rod("upper", (0.0, 0.0, 0.0), (0.55, 0.0, 0.35)),
-        _box("anchor"),
     )
     observation = build_axial_observation(scene)
     tracks = observation.member_tracks.tracks
@@ -689,8 +710,10 @@ def test_missing_component_provenance_does_not_block_mixed_point_evidence() -> N
 
 
 @pytest.mark.slow
-def test_voxel_surface_runs_round_trip_without_an_interior_channel() -> None:
-    observation = build_axial_observation(_scene(_box(), _plane(2)))
+def test_voxel_surface_runs_round_trip_without_an_interior_channel(
+    box_and_plane_observation: AxialObservation,
+) -> None:
+    observation = box_and_plane_observation
     payload = format_voxel_artifact(observation)
 
     assert payload["schema"] == "axial_voxel"
@@ -787,6 +810,7 @@ def test_face_features_are_silent_for_a_plain_box_and_a_stepped_tier() -> None:
     assert "[FACE_FEATURES" not in stepped.agent_core
 
 
+@pytest.mark.slow
 def test_body_walls_follow_the_face_while_the_extreme_follows_a_burr() -> None:
     body = trimesh.creation.box(extents=(0.14, 0.24, 0.16))
     # a 6 mm burr on the +X face at mid height: the extreme moves, the wall does not
@@ -874,6 +898,7 @@ def test_body_support_reads_feet_as_a_contact_patch_and_a_flat_bottom_as_flat() 
     assert flat_observation.body_walls.support.verdict == "flat_scanned_bottom"
 
 
+@pytest.mark.slow
 def test_face_openings_section_and_brief_carry_a_top_slot() -> None:
     from usdcraft.reconstruction.axial_brief import render_axial_brief
 

@@ -67,6 +67,7 @@ def test_text_image_request_has_fixed_inspiration_role(tmp_path: Path) -> None:
         "kind": "text_image",
         "image_role": "inspiration",
         "image_path": str(image.resolve()),
+        "image_observation": False,
     }
 
 

@@ -1067,7 +1067,7 @@ def run_image_observation_via_provider(
     cancellation_event: Event | None = None,
     client: object | None = None,
 ) -> ImageObservationArtifacts:
-    """Run one clean-context observation call through the NVIDIA Responses client.
+    """Run one clean-context observation call through the Provider Responses client.
 
     One user message (task text plus every image, primary first) with a single strict function
     tool whose parameters are the shared observation schema. Retries the complete call once on an

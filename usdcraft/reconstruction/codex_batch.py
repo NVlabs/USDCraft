@@ -99,8 +99,10 @@ def execute_codex_reconstruction_batch(
         batch_context: Mapping[str, Any],
     ) -> ProviderBatchRowResult:
         row_model, row_reasoning = runtime_by_row[row.row_id]
+        photo = {"photo_evidence": row.photo_evidence} if row.photo_evidence is not None else {}
         return execute_with_deadline(
             dict(
+                **photo,
                 repo_root=resolved_repo,
                 source=row.source_path,
                 semantic_image=row.image_path,

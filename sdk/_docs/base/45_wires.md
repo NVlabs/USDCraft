@@ -6,9 +6,10 @@ Use this stack for thin curved parts such as handles, loops, whisk cages, fan
 guards, baskets, and tubular frames. Start with the spline helpers for almost
 all continuously bent parts.
 
-These helpers create static geometry. Flexible hoses/cables use one
-`BodyModel.FLEXIBLE_1D` Part in a rest shape with a `FIXED` attachment. They do not
-simulate bending or load transfer; keep rigid fittings in rigid Parts. See
+These helpers create static geometry. A cable or hose that leaves a fitting and moves is a rod
+(`add_rod`, see `sdk/_docs/common/21_dynamic_rods.md`). A flexible member that only displays a
+rest shape is one `BodyModel.FLEXIBLE_1D` Part, welded to its parent with a `FIXED` attachment:
+it moves rigidly with that parent and does not bend; keep rigid fittings in rigid Parts. See
 `55_common_assemblies.md` for the attachment pattern.
 
 ## Import

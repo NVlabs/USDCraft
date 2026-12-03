@@ -120,7 +120,9 @@ This fragment assumes the named hinge/lid and a justified `required_open_height`
 mechanism. Verify that positive motion opens or extends in the intended direction, not merely
 that the child moved somewhere.
 
-Mimic followers derive from their source; pose the source joint, not the follower.
+Mimic followers derive from their source; pose the source joint, not the follower. A closed
+loop (`model.close_loop`) closes when posed: the loop's tree joints left unposed are solved, so
+pose the joint the user operates.
 A spherical pose is a QC-only swing angle within ±radians(cone_deg), on one deterministic tangent
 slice. Native spherical motion retains three rotational degrees, which this check does not exhaust.
 FLOATING poses use `Origin(xyz=..., rpy=...)` in the placement frame. Default floating samples use

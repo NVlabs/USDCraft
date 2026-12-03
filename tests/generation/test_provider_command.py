@@ -240,11 +240,20 @@ def test_provider_single_directly_resolves_image_prompt_and_promotes(
     monkeypatch.setattr("usdcraft.generation.provider_command.compile_model", fake_compile)
     monkeypatch.setattr("usdcraft.generation.provider_command.persist_generation", fake_persist)
 
+    def fake_annotate(repo_root: Path, record_id: str) -> list[str]:
+        captured["annotated"] = (repo_root, record_id)
+        return []
+
+    monkeypatch.setattr(
+        "usdcraft.generation.provider_command.annotate_promoted_record", fake_annotate
+    )
+
     result = execute_provider_generation(
         repo_root=root,
         image=image,
         timeout_seconds=45,
         progress=progress_callback,
+        image_observation=True,
     )
 
     assert result.status == "generation_ready"
@@ -271,7 +280,11 @@ def test_provider_single_directly_resolves_image_prompt_and_promotes(
     assert persisted["authoring_identity"] is NVIDIA_PROVIDER_AUTHORING_IDENTITY
     assert persisted["runtime"].to_dict()["model_id"] == "nvidia-test-model"
     assert persisted["runtime_report"]["usage"]["total_tokens"] == 15
-    assert persisted["runtime_report"]["candidate_render"] == {"enabled": True, "calls": 0}
+    assert persisted["runtime_report"]["candidate_render"] == {
+        "enabled": True,
+        "calls": 0,
+        "inspection": {"views": 0, "modes": {}, "sheets": 0, "focused": 0},
+    }
     assert persisted["runtime_report"]["author_validation"]["operations"] == {
         stage: {"revision": None, "status": "not_run"} for stage in ("check", "compile", "render")
     }
@@ -294,6 +307,8 @@ def test_provider_single_directly_resolves_image_prompt_and_promotes(
         "persist",
     ]
     assert "generation_ready" in progress[-1] and "rec_provider" in progress[-1]
+    assert captured["annotated"] == (root.resolve(), "rec_provider")
+    assert any('activity="training annotations written"' in message for message in progress)
 
 
 def test_provider_blocked_retains_workspace_and_failure_context(
@@ -320,6 +335,44 @@ def test_provider_blocked_retains_workspace_and_failure_context(
     assert context is not None
     assert context.run_id
     assert context.workspace_dir.is_dir()
+    note_path = exc_info.value.refusal_path
+    assert note_path is not None
+    assert note_path.parent == root.resolve() / "data/cache/refusals/generation"
+    note = json.loads(note_path.read_text(encoding="utf-8"))
+    assert (note["arm"], note["run_id"]) == ("provider", context.run_id)
+    assert note["blocked_reason"] == "unsupported topology"
+    assert note["request"]["prompt"] == "an unsupported closed-loop mechanism"
+
+
+def test_provider_image_run_skips_observation_by_default(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = _repo(tmp_path)
+    image = tmp_path / "reference.jpg"
+    _write_image(image)
+    _patch_provider_runtime(monkeypatch)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        "usdcraft.generation.provider_command.run_generation_image_observation_via_provider",
+        lambda **_kwargs: pytest.fail("image observation is off unless requested"),
+    )
+
+    def blocked(**kwargs):  # type: ignore[no-untyped-def]
+        captured["task"] = kwargs["prompt"]
+        captured["image"] = kwargs["image_path"]
+        return SimpleNamespace(status="blocked", summary="stop after the task is built")
+
+    monkeypatch.setattr(
+        "usdcraft.generation.provider_command.ProviderHarness", _fake_harness_class(blocked)
+    )
+
+    with pytest.raises(ProviderGenerationBlockedError):
+        execute_provider_generation(repo_root=root, prompt="a stool", image=image)
+
+    # The Author still receives the image, without an inventory.
+    assert Path(str(captured["image"])).name == "reference.jpg"
+    assert "observation inventory" not in str(captured["task"])
 
 
 def test_provider_direct_accepts_multiline_prompt(

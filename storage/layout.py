@@ -83,6 +83,19 @@ class StorageLayout:
     def record_materializations_root(self) -> Path:
         return self.cache_root / "record_materialization"
 
+    @property
+    def record_training_root(self) -> Path:
+        return self.cache_root / "record_training"
+
+    @property
+    def refusals_root(self) -> Path:
+        """Non-canonical notes of Author refusals; they never create or imply a record."""
+
+        return self.cache_root / "refusals"
+
+    def refusals_dir(self, product: str) -> Path:
+        return self.refusals_root / product
+
     def record_dir(self, record_id: str) -> Path:
         return self.records_root / record_id
 
@@ -130,6 +143,9 @@ class StorageLayout:
 
     def record_materialization_dir(self, record_id: str) -> Path:
         return self.record_materializations_root / record_id
+
+    def record_training_dir(self, record_id: str) -> Path:
+        return self.record_training_root / record_id
 
     def record_materialization_urdf_path(self, record_id: str) -> Path:
         return self.record_materialization_dir(record_id) / "model.urdf"

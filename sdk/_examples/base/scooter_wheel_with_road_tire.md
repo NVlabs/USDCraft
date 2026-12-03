@@ -93,6 +93,16 @@ def build_object_model() -> ArticulatedObject:
         name="tire",
     )
     assembly.inertial = Inertial.from_geometry(Box((TIRE_WIDTH, 0.216, 0.216)), mass=0.34)
+    # Pinch the tread at the top of the upright wheel, across the tire's width.
+    model.interaction(
+        "pick_up",
+        "pick",
+        "wheel_assembly",
+        point=(0.0, 0.0, TIRE_OUTER_RADIUS),
+        approach=(0.0, 0.0, -1.0),
+        closing=(1.0, 0.0, 0.0),
+        width=TIRE_WIDTH,
+    )
     return model
 
 

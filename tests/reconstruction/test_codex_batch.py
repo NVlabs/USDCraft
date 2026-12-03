@@ -212,13 +212,6 @@ def test_codex_batch_rejects_provider_only_cells(tmp_path, monkeypatch, capsys, 
     assert main(["reconstruction-codex-batch", str(csv), "--validate-only", "--json"]) == 0
 
 
-def test_codex_batch_has_no_time_limit_options(tmp_path):
-    for flag in ("--timeout", "--run-timeout"):
-        with pytest.raises(SystemExit) as exc:
-            main(["reconstruction-codex-batch", str(tmp_path / "jobs.csv"), flag, "60"])
-        assert exc.value.code == 2
-
-
 def test_codex_batch_validate_only_needs_no_runtime_or_inputs(tmp_path, capsys):
     csv = tmp_path / "jobs.csv"
     csv.write_text(

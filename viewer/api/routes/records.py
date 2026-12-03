@@ -28,7 +28,10 @@ from storage.identifiers import validate_record_id
 from storage.record_mutations import RecordDeletionRecoveryError, RecordNotFoundError
 from storage.revisions import active_inputs_dir
 from viewer.api.dependencies import RecordMutationsDep, ViewerStoreDep
+from viewer.api.physics_summary import read_physics_summary
 from viewer.api.schemas import (
+    InteractionAnnotationsResponse,
+    PhysicsSummaryResponse,
     RecordDeleteRequest,
     RecordDeleteResponse,
     RecordDetailResponse,
@@ -37,6 +40,7 @@ from viewer.api.schemas import (
     RecordRatingRequest,
     RecordSummaryResponse,
 )
+from viewer.api.training_annotations import read_interaction_annotations
 
 _INPUT_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 
@@ -119,6 +123,34 @@ async def record_history(record_id: str, store: ViewerStoreDep) -> RecordHistory
     if history is None:
         raise HTTPException(status_code=404, detail=f"Record not found: {record_id}")
     return history
+
+
+@router.get("/api/records/{record_id}/interactions", response_model=InteractionAnnotationsResponse)
+async def record_interactions(
+    record_id: str, store: ViewerStoreDep
+) -> InteractionAnnotationsResponse:
+    """Read-only training-ready interactions; ``available=false`` until annotated."""
+
+    _validate_record_id(record_id)
+    result = await asyncio.to_thread(
+        read_interaction_annotations, store.repo, record_id, pipeline="generation"
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"Record not found: {record_id}")
+    return result
+
+
+@router.get("/api/records/{record_id}/physics", response_model=PhysicsSummaryResponse)
+async def record_physics(record_id: str, store: ViewerStoreDep) -> PhysicsSummaryResponse:
+    """Read-only soft parts, liquids, mounts and attachments of the materialized model."""
+
+    _validate_record_id(record_id)
+    result = await asyncio.to_thread(
+        read_physics_summary, store.repo, record_id, pipeline="generation"
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"Record not found: {record_id}")
+    return result
 
 
 @router.get("/api/records/{record_id}/input-image", response_model=RecordInputImageResponse)

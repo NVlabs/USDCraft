@@ -23,14 +23,16 @@ import shutil
 import uuid
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from storage.artifact_contract import (
     COMPILE_REPORT_SCHEMA_VERSION,
     GENERATION_MANIFEST_SCHEMA_VERSION,
     GENERATION_VALIDATION_PROFILE,
+    MaterializationContractResult,
     physics_output_contract,
     validate_materialization_contract,
+    validate_reconstruction_materialization_contract,
 )
 from storage.identifiers import validate_record_id
 from storage.materialization_mutations import (
@@ -47,7 +49,7 @@ from usdcraft.compile.command import compile_model
 
 
 class RematerializationScopeError(ValueError):
-    """Raised when a record is outside the explicit current Generation repair scope."""
+    """Raised when a record is outside the explicit current Generation/Reconstruction scope."""
 
 
 @dataclass(slots=True, frozen=True)
@@ -64,16 +66,19 @@ class RematerializationResult:
 
 
 @dataclass(slots=True, frozen=True)
-class _CurrentGenerationSource:
+class _CurrentSource:
     record_id: str
     revision_id: str
     record_dir: Path
     revision_dir: Path
     model_path: Path
     inputs_dir: Path
-    generation_manifest: dict[str, Any]
+    # generation.json or reconstruction.json, checked by ``validate_contract``.
+    manifest: dict[str, Any]
+    validate_contract: Callable[..., MaterializationContractResult]
     promotion_transaction_id: str
     model_sha256: str
+    fingerprint_paths: tuple[Path, ...]
     source_fingerprint: str
 
 
@@ -140,12 +145,19 @@ def _safe_relative_path(value: object) -> bool:
     )
 
 
+def _load_current_source(repo: StorageRepo, record_id: str) -> _CurrentSource:
+    record = _json_object(repo.layout.record_metadata_path(record_id), label="record.json")
+    if record.get("pipeline") == "reconstruction":
+        return _load_current_reconstruction_source(repo, record_id, record)
+    return _load_current_generation_source(repo, record_id, record)
+
+
 def _load_current_generation_source(
     repo: StorageRepo,
     record_id: str,
-) -> _CurrentGenerationSource:
+    record: dict[str, Any],
+) -> _CurrentSource:
     record_path = repo.layout.record_metadata_path(record_id)
-    record = _json_object(record_path, label="record.json")
     if (
         record.get("schema_version") != 3
         or record.get("record_id") != record_id
@@ -154,7 +166,7 @@ def _load_current_generation_source(
     ):
         raise RematerializationScopeError(
             "Rematerialization supports only canonical schema-3 Generation records in "
-            "generation_ready state"
+            "generation_ready state and Reconstruction records in reconstruction_ready state"
         )
 
     revision_id = validate_revision_id(record.get("active_revision_id"))
@@ -313,21 +325,151 @@ def _load_current_generation_source(
         model_path,
         prompt_path,
     )
-    return _CurrentGenerationSource(
+    return _CurrentSource(
         record_id=record_id,
         revision_id=revision_id,
         record_dir=repo.layout.record_dir(record_id),
         revision_dir=revision_dir,
         model_path=model_path,
         inputs_dir=inputs_dir,
-        generation_manifest=generation,
+        manifest=generation,
+        validate_contract=validate_materialization_contract,
         promotion_transaction_id=promotion_transaction_id,
         model_sha256=model_sha256,
+        fingerprint_paths=fingerprint_paths,
         source_fingerprint=_source_fingerprint(fingerprint_paths, inputs_dir),
     )
 
 
-def _copy_execution_source(source: _CurrentGenerationSource, execution_dir: Path) -> Path:
+def _load_current_reconstruction_source(
+    repo: StorageRepo,
+    record_id: str,
+    record: dict[str, Any],
+) -> _CurrentSource:
+    """Bind a reconstruction_ready record whose cache an exporter fix should rebuild.
+
+    Reconstruction compiles its model.py with the same exporter and floating-root gate as
+    Generation; its source evidence under ``inputs/`` is copied beside the model as is.
+    """
+
+    record_path = repo.layout.record_metadata_path(record_id)
+    if (
+        record.get("schema_version") != 3
+        or record.get("record_id") != record_id
+        or record.get("status") != "reconstruction_ready"
+    ):
+        raise RematerializationScopeError(
+            "Rematerialization supports only canonical schema-3 Reconstruction records in "
+            "reconstruction_ready state"
+        )
+    revision_id = validate_revision_id(record.get("active_revision_id"))
+    revision_dir = repo.layout.record_revision_dir(record_id, revision_id)
+    model_path = repo.layout.record_revision_model_path(record_id, revision_id)
+    inputs_dir = repo.layout.record_revision_inputs_dir(record_id, revision_id)
+    revision_path = repo.layout.record_revision_metadata_path(record_id, revision_id)
+    provenance_path = repo.layout.record_revision_provenance_path(record_id, revision_id)
+    manifest_path = repo.layout.record_revision_reconstruction_path(record_id, revision_id)
+    request_path = revision_dir / "request.txt"
+
+    artifacts = record.get("artifacts")
+    expected_model = f"revisions/{revision_id}/model.py"
+    if not isinstance(artifacts, Mapping) or artifacts.get("model_py") != expected_model:
+        raise RematerializationScopeError(
+            f"record.json artifacts.model_py must bind the active model as {expected_model!r}"
+        )
+    if not model_path.is_file():
+        raise RematerializationScopeError(f"Active canonical model.py is missing: {model_path}")
+    revision = _json_object(revision_path, label="revision.json")
+    if (
+        revision.get("schema_version") != 1
+        or revision.get("record_id") != record_id
+        or revision.get("revision_id") != revision_id
+        or revision.get("pipeline") != "reconstruction"
+        or revision.get("status") != "reconstruction_ready"
+    ):
+        raise RematerializationScopeError("Active revision metadata is not reconstruction_ready")
+    provenance = _json_object(provenance_path, label="provenance.json")
+    if (
+        provenance.get("schema_version") != 3
+        or provenance.get("record_id") != record_id
+        or provenance.get("pipeline") != "reconstruction"
+    ):
+        raise RematerializationScopeError(
+            "Active provenance is not canonical schema-3 Reconstruction provenance"
+        )
+    reconstruction = _json_object(manifest_path, label="reconstruction.json")
+    if (
+        reconstruction.get("record_id") != record_id
+        or reconstruction.get("revision_id") != revision_id
+    ):
+        raise RematerializationScopeError(
+            "reconstruction.json does not bind the active record revision"
+        )
+
+    materialization = repo.layout.record_materialization_dir(record_id)
+    if not materialization.is_dir() or materialization.is_symlink():
+        raise RematerializationScopeError(
+            f"Current materialization directory is missing or unsafe: {materialization}"
+        )
+    old_report = _json_object(
+        repo.layout.record_materialization_compile_report_path(record_id),
+        label="compile_report.json",
+    )
+    if (
+        old_report.get("schema_version") != COMPILE_REPORT_SCHEMA_VERSION
+        or old_report.get("status") != "success"
+        or old_report.get("validation_profile") != GENERATION_VALIDATION_PROFILE
+    ):
+        raise RematerializationScopeError(
+            "Rematerialization supports only schema-2 generation-profile compile reports"
+        )
+    owners = (
+        _promotion_transaction_id(record, label="record.json"),
+        _promotion_transaction_id(reconstruction, label="reconstruction.json"),
+        _promotion_transaction_id(old_report, label="compile_report.json"),
+    )
+    if len(set(owners)) != 1:
+        raise RematerializationScopeError(
+            "Canonical promotion_transaction_id ownership is inconsistent across the record"
+        )
+
+    model_sha256 = _sha256(model_path)
+    for label, hashes in (
+        ("record.json", record.get("hashes")),
+        ("revision.json", revision.get("hashes")),
+    ):
+        if not isinstance(hashes, Mapping) or hashes.get("model_py_sha256") != model_sha256:
+            raise RematerializationScopeError(f"{label} model hash does not match model.py")
+    # Hashes, input evidence and the report path are the Reconstruction contract's to check.
+    if reconstruction.get("model_sha256") != model_sha256:
+        raise RematerializationScopeError(
+            "reconstruction.json model_sha256 does not match model.py"
+        )
+    fingerprint_paths = (
+        record_path,
+        revision_path,
+        provenance_path,
+        manifest_path,
+        model_path,
+        request_path,
+    )
+    return _CurrentSource(
+        record_id=record_id,
+        revision_id=revision_id,
+        record_dir=repo.layout.record_dir(record_id),
+        revision_dir=revision_dir,
+        model_path=model_path,
+        inputs_dir=inputs_dir,
+        manifest=reconstruction,
+        validate_contract=validate_reconstruction_materialization_contract,
+        promotion_transaction_id=owners[0],
+        model_sha256=model_sha256,
+        fingerprint_paths=fingerprint_paths,
+        source_fingerprint=_source_fingerprint(fingerprint_paths, inputs_dir),
+    )
+
+
+def _copy_execution_source(source: _CurrentSource, execution_dir: Path) -> Path:
     execution_dir.mkdir()
     model_copy = execution_dir / "model.py"
     shutil.copy2(source.model_path, model_copy)
@@ -341,7 +483,7 @@ def _copy_execution_source(source: _CurrentGenerationSource, execution_dir: Path
 def _bind_compile_report(
     repo: StorageRepo,
     *,
-    source: _CurrentGenerationSource,
+    source: _CurrentSource,
     replacement: MaterializationReplacement,
 ) -> tuple[str, ...]:
     report_path = replacement.replacement_dir / "compile_report.json"
@@ -363,7 +505,7 @@ def _bind_compile_report(
 
 def _result_from_canonical(
     repo: StorageRepo,
-    source: _CurrentGenerationSource,
+    source: _CurrentSource,
     *,
     transaction_id: str,
     recovered: bool,
@@ -392,7 +534,8 @@ def rematerialize_record(
     record_id: str,
     render: bool = False,
 ) -> RematerializationResult:
-    """Rebuild one current canonical Generation cache from an isolated source copy."""
+    """Rebuild one current canonical Generation or Reconstruction cache from an isolated
+    source copy."""
 
     repo = StorageRepo(Path(repo_root).expanduser().resolve())
     record_id = validate_record_id(record_id)
@@ -405,11 +548,11 @@ def rematerialize_record(
             )
 
         recovery = recover_materialization_replacement(repo, record_id)
-        source = _load_current_generation_source(repo, record_id)
+        source = _load_current_source(repo, record_id)
         if recovery.status == "committed":
-            contract = validate_materialization_contract(
+            contract = source.validate_contract(
                 repo.layout.record_materialization_dir(record_id),
-                source.generation_manifest,
+                source.manifest,
                 phase="canonical",
                 revision_dir=source.revision_dir,
             )
@@ -442,19 +585,14 @@ def rematerialize_record(
                 source=source,
                 replacement=replacement,
             )
-            source_paths = (
-                repo.layout.record_metadata_path(record_id),
-                repo.layout.record_revision_metadata_path(record_id, source.revision_id),
-                repo.layout.record_revision_provenance_path(record_id, source.revision_id),
-                repo.layout.record_revision_generation_path(record_id, source.revision_id),
-                source.model_path,
-                repo.layout.record_revision_prompt_path(record_id, source.revision_id),
-            )
-            if _source_fingerprint(source_paths, source.inputs_dir) != source.source_fingerprint:
+            if (
+                _source_fingerprint(source.fingerprint_paths, source.inputs_dir)
+                != source.source_fingerprint
+            ):
                 raise RuntimeError("Canonical record source changed during rematerialization")
-            staged_contract = validate_materialization_contract(
+            staged_contract = source.validate_contract(
                 replacement.replacement_dir,
-                source.generation_manifest,
+                source.manifest,
                 phase="canonical",
                 revision_dir=source.revision_dir,
             )

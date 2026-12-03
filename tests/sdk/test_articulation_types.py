@@ -331,8 +331,9 @@ def test_mimic_requires_existing_source() -> None:
         model.validate(strict=True)
 
 
-def test_mimic_rejects_incompatible_motion_domain() -> None:
-    model = ArticulatedObject(name="mimic_incompatible_domain")
+def test_mimic_couples_a_rotation_to_a_translation() -> None:
+    # A slider driving an arm (or a lead screw driving its nut) couples across motion domains.
+    model = ArticulatedObject(name="mimic_across_domains")
     base = model.part("base")
     slider = model.part("slider")
     arm = model.part("arm")
@@ -352,8 +353,7 @@ def test_mimic_rejects_incompatible_motion_domain() -> None:
         mimic=Mimic(joint="base_to_slider"),
     )
 
-    with pytest.raises(ValidationError, match="compatible motion domain"):
-        model.validate(strict=True)
+    model.validate(strict=True)
 
 
 def test_mimic_rejects_cycles() -> None:

@@ -28,6 +28,9 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { JointPanel } from "@/components/inspector/JointPanel";
 import { modelDownloadLinks } from "@/components/inspector/model-downloads";
+import { PhysicsSection } from "@/components/inspector/PhysicsSection";
+import { hasPhysicsContent } from "@/lib/physics-format";
+import type { PhysicsSummary } from "@/lib/types";
 import {
   inspectorInputLabel,
   type InspectorRecordAdapter,
@@ -40,6 +43,10 @@ export type InspectPanelProps = {
   onJointChange: (name: string, value: number) => void;
   onResetAll: () => void;
   recordAdapter?: InspectorRecordAdapter;
+  /** Declared soft parts, liquids, mounts and attachments; the section hides when empty. */
+  physicsSummary?: PhysicsSummary | null;
+  /** True while a simulation plays: the joint controls are shown but off. */
+  jointsLocked?: boolean;
 };
 
 function SectionLabel({ children }: { children: React.ReactNode }): JSX.Element {
@@ -59,6 +66,8 @@ export function InspectPanel({
   onJointChange,
   onResetAll,
   recordAdapter,
+  physicsSummary = null,
+  jointsLocked = false,
 }: InspectPanelProps): JSX.Element {
   const {
     selectedRecordId: generationRecordId,
@@ -166,6 +175,13 @@ export function InspectPanel({
           )}
         </section>
 
+        {physicsSummary && hasPhysicsContent(physicsSummary) ? (
+          <section data-physics>
+            <SectionLabel>Physics</SectionLabel>
+            <PhysicsSection summary={physicsSummary} />
+          </section>
+        ) : null}
+
         <section>
           <SectionLabel>Motion</SectionLabel>
           <div className="h-[360px] min-h-32">
@@ -174,6 +190,7 @@ export function InspectPanel({
               jointValues={jointValues}
               onJointChange={onJointChange}
               onResetAll={onResetAll}
+              disabled={jointsLocked}
             />
           </div>
         </section>

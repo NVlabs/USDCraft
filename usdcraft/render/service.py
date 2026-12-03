@@ -43,6 +43,8 @@ class RenderServiceConfig:
     label: str
     execution: str
     require_build_directory: bool
+    # Keyword options of the product's render_candidate that a queued request may set.
+    options: frozenset[str] = frozenset()
 
 
 def _write(path: Path, value: Any) -> None:
@@ -106,6 +108,12 @@ class CandidateRenderService:
                             raise ValueError("Render input must be this run's build directory")
                         if session is None:
                             session = ViewerRenderSession()
+                        options = data.get("options") or {}
+                        if not isinstance(options, dict) or not set(options) <= self.config.options:
+                            raise ValueError(
+                                f"Render options must be a JSON object with keys in "
+                                f"{sorted(self.config.options)}"
+                            )
                         result = self.render_candidate(
                             asset_dir,
                             out_dir=output,
@@ -113,6 +121,7 @@ class CandidateRenderService:
                             elevation=float(data["elevation"]),
                             joint_positions=data["joint_positions"],
                             renderer=session.render,
+                            **options,
                         )
                         result["execution"] = self.config.execution
                         if output.is_dir():
@@ -136,8 +145,12 @@ def request_candidate_render(
     azimuth: float,
     elevation: float,
     joint_positions: dict[str, float],
+    options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """CLI transport: a sandboxed Author needs no browser process or listening socket."""
+    """CLI transport: a sandboxed Author needs no browser process or listening socket.
+
+    ``options`` are product-specific renderer keywords, limited to the config's ``options``.
+    """
     root = Path(os.environ[config.workspace_environment_variable]).resolve()
     queue = root / QUEUE_DIR
     if not (queue / "active.json").is_file():
@@ -156,6 +169,7 @@ def request_candidate_render(
             "azimuth": azimuth,
             "elevation": elevation,
             "joint_positions": joint_positions,
+            **({"options": options} if options else {}),
         },
     )
     deadline = time.monotonic() + REQUEST_TIMEOUT

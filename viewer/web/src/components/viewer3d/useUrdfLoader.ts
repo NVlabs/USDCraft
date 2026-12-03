@@ -29,12 +29,13 @@ import {
   rewriteAbsoluteMeshFilenames,
   summarizeUrdfCollisionGeometry,
 } from './urdf-parser';
-import type { UrdfSpec, UrdfVisual } from './urdf-parser';
+import type { UrdfLink, UrdfSpec, UrdfVisual } from './urdf-parser';
 import { buildRobotSceneGraph, collisionColorForIndex } from './scene-graph-builder';
 import { computeFit, preserveViewAcrossModelSwitch, updateCameraClipping } from './camera-utils';
 import { positionGroundHelpers } from './lighting';
 import { loadGeometryObject } from './geometry-loader';
 import { createMaterial, depthBiasForOrdinal, resolveVisualMaterialSpec } from './materials';
+import { markThinTransparentSurface } from './thin-surface';
 
 /** Sentinel name attached to the robot group so we can find and remove it later. */
 export const ROBOT_GROUP_NAME = '__usdcraft_robot__';
@@ -127,7 +128,6 @@ export function useUrdfLoader(
   gridGroup: THREE.Group | null,
   axisGroup: THREE.Group | null,
   invalidate: () => void,
-  localUsdFile: File | null = null,
 ): UrdfLoaderState {
   const [urdfSpec, setUrdfSpec] = useState<UrdfSpec | null>(null);
   const [jointNodes, setJointNodes] = useState<Map<string, THREE.Object3D> | null>(null);
@@ -150,7 +150,7 @@ export function useUrdfLoader(
 
   useEffect(() => {
     // Reset when no base URL is available.
-    if ((!baseFileUrl && !localUsdFile) || !scene) {
+    if (!baseFileUrl || !scene) {
       if (robotGroupRef.current && scene) {
         scene.remove(robotGroupRef.current);
         disposeGroup(robotGroupRef.current);
@@ -183,55 +183,8 @@ export function useUrdfLoader(
       setCollisionGeometryState(EMPTY_COLLISION_GEOMETRY_STATE);
 
       try {
-        if (localUsdFile) {
-          const parsed = new USDLoader().parse(await localUsdFile.arrayBuffer());
-          if (cancelled) return;
-          const local = buildLocalUsdScene(parsed, localUsdFile.name);
-          const hadPreviousRobot = robotGroupRef.current !== null;
-          if (robotGroupRef.current) {
-            scene.remove(robotGroupRef.current);
-            disposeGroup(robotGroupRef.current);
-          }
-          const robotGroup = new THREE.Group();
-          robotGroup.name = ROBOT_GROUP_NAME;
-          robotGroup.rotation.x = -Math.PI / 2;
-          robotGroup.add(local.root);
-          scene.add(robotGroup);
-          robotGroupRef.current = robotGroup;
-          setRobotGroup(robotGroup);
-          if (camera && controls) {
-            if (hadPreviousRobot) {
-              preserveViewAcrossModelSwitch(camera, controls, robotGroup);
-            } else {
-              const fit = computeFit(camera, robotGroup);
-              camera.position.copy(fit.position);
-              controls.target.copy(fit.target);
-              camera.near = fit.near;
-              camera.far = fit.far;
-              camera.updateProjectionMatrix();
-              controls.update();
-            }
-          }
-          if (gridGroup && axisGroup) {
-            positionGroundHelpers(gridGroup, axisGroup, robotGroup);
-          }
-          if (camera) {
-            updateCameraClipping(camera, buildClippingTargets(robotGroup, gridGroup, axisGroup));
-          }
-          invalidate();
-          if (!cancelled) {
-            specRef.current = local.spec;
-            linkNodesRef.current = local.linkNodes;
-            setUrdfSpec(local.spec);
-            setJointNodes(new Map());
-            setJointFrames(new Map());
-            setFloatingNodes(new Map());
-            setLoadedAssetKey(`local:${localUsdFile.name}`);
-          }
-          return;
-        }
         if (!baseFileUrl) {
-          throw new Error('No record URL or local USD file was provided');
+          throw new Error('No record URL was provided');
         }
         const recordBaseFileUrl = baseFileUrl;
 
@@ -373,7 +326,7 @@ export function useUrdfLoader(
     return () => {
       cancelled = true;
     };
-  }, [baseFileUrl, assetRevisionKey, scene, camera, controls, gridGroup, axisGroup, invalidate, localUsdFile]);
+  }, [baseFileUrl, assetRevisionKey, scene, camera, controls, gridGroup, axisGroup, invalidate]);
 
   useEffect(() => {
     const assetKey = baseFileUrl ? `${baseFileUrl}|${assetRevisionKey ?? ''}` : null;
@@ -491,83 +444,6 @@ export function useUrdfLoader(
   };
 }
 
-function buildLocalUsdScene(
-  usdRoot: THREE.Group,
-  fileName: string,
-): { root: THREE.Group; spec: UrdfSpec; linkNodes: Map<string, THREE.Group> } {
-  const root = new THREE.Group();
-  root.name = `robot:${fileName}`;
-  const linkNodes = new Map<string, THREE.Group>();
-  const links = findNamedDescendant(usdRoot, 'Links');
-  const specs: UrdfSpec['links'] = [];
-
-  if (links && links.children.length > 0) {
-    for (const usdLink of [...links.children]) {
-      const name = usdLink.name || `part_${specs.length + 1}`;
-      const linkGroup = new THREE.Group();
-      linkGroup.name = `link:${name}`;
-      usdLink.updateMatrix();
-      linkGroup.applyMatrix4(usdLink.matrix);
-      const visuals = findNamedDescendant(usdLink, 'Visuals');
-      const visualSpecs: UrdfSpec['links'][number]['visuals'] = [];
-      if (visuals) {
-        for (const [index, visualObject] of [...visuals.children].entries()) {
-          visualObject.removeFromParent();
-          const label = visualObject.name || `visual_${index + 1}`;
-          visualObject.traverse((object) => {
-            if (!(object instanceof THREE.Mesh)) return;
-            object.userData.usdcraftVisual = true;
-            object.userData.usdcraftLinkName = name;
-            object.userData.usdcraftVisualKey = `${name}::visual:${index}`;
-            object.userData.usdcraftVisualLabel = label;
-            object.castShadow = true;
-            object.receiveShadow = true;
-          });
-          linkGroup.add(visualObject);
-          visualSpecs.push({ name: label, geometry: { type: 'mesh' } });
-        }
-      }
-      if (visualSpecs.length > 0) {
-        root.add(linkGroup);
-        linkNodes.set(name, linkGroup);
-        specs.push({ name, visuals: visualSpecs, collisions: [] });
-      }
-    }
-  }
-
-  if (specs.length === 0) {
-    const name = 'USD';
-    const linkGroup = new THREE.Group();
-    linkGroup.name = `link:${name}`;
-    const visuals: UrdfSpec['links'][number]['visuals'] = [];
-    let index = 0;
-    usdRoot.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
-      const label = object.name || `visual_${index + 1}`;
-      object.userData.usdcraftVisual = true;
-      object.userData.usdcraftLinkName = name;
-      object.userData.usdcraftVisualKey = `${name}::visual:${index}`;
-      object.userData.usdcraftVisualLabel = label;
-      object.castShadow = true;
-      object.receiveShadow = true;
-      visuals.push({ name: label, geometry: { type: 'mesh' } });
-      index += 1;
-    });
-    linkGroup.add(usdRoot);
-    root.add(linkGroup);
-    linkNodes.set(name, linkGroup);
-    specs.push({ name, visuals, collisions: [] });
-  } else {
-    disposeGroup(usdRoot);
-  }
-
-  return {
-    root,
-    linkNodes,
-    spec: { name: fileName, links: specs, joints: [] },
-  };
-}
-
 /**
  * Rebind an attached USD visual's materials to the URDF-authored PBR descriptor.
  *
@@ -676,14 +552,15 @@ async function attachUsdVisualGeometry(
     }
     const usdLink = links.children.find((child) => child.name === identifier);
     const visuals = usdLink ? findNamedDescendant(usdLink, 'Visuals') : null;
-    if (!linkNode || !visuals) {
+    const surfaceObjects = visuals || !usdLink ? null : usdDeformableVisuals(usdLink, link);
+    if (!linkNode || (!visuals && !surfaceObjects)) {
       if (linkNode) {
         skipped.push(link.name);
       }
       continue;
     }
 
-    const visualObjects = [...visuals.children];
+    const visualObjects = visuals ? [...visuals.children] : (surfaceObjects ?? []);
     const usdMeshCount = visualObjects.reduce((total, visualObject) => {
       let count = 0;
       visualObject.traverse((object) => {
@@ -723,12 +600,16 @@ async function attachUsdVisualGeometry(
         object.userData.usdcraftVisualLabel = descriptor?.label ?? visualObject.name;
         object.castShadow = true;
         object.receiveShadow = true;
+        drawUsdMeshWhole(object);
       });
       // Match by the authored prim name. USDLoader does not preserve child order,
       // so a multi-visual name miss keeps the loaded USD material rather than
       // borrowing an unrelated descriptor by index.
       const authoredVisual = matchUsdVisualToAuthored(visualObject.name, link.visuals);
       rebindUsdVisualMaterial(visualObject, authoredVisual);
+      if (link.bodyModel === 'surface_deformable') {
+        markThinTransparentSurface(visualObject);
+      }
       linkNode.add(visualObject);
     }
     loadedLinkNames.add(link.name);
@@ -743,6 +624,67 @@ async function attachUsdVisualGeometry(
 
   disposeGroup(usdRoot);
   return loadedLinkNames;
+}
+
+/**
+ * The exporter's only GeomSubsets are feature regions (family `usdcraft_feature`), which select
+ * faces for annotations and may cover part of a mesh or overlap. USDLoader turns every subset into
+ * a material group and draws only the faces in some group, so draw the mesh whole with one
+ * material: the textured slot when there is one.
+ */
+export function drawUsdMeshWhole(mesh: THREE.Mesh): void {
+  mesh.geometry.clearGroups();
+  if (Array.isArray(mesh.material)) {
+    const materials = mesh.material as THREE.Material[];
+    mesh.material =
+      materials.find((material) => (material as THREE.MeshStandardMaterial).map) ??
+      materials[0];
+  }
+}
+
+/**
+ * A dynamic deformable's render geometry when its link has no Visuals scope. A surface link prim
+ * is its one mesh, or, when the surface carries decorations (a printed label), a group holding
+ * its `simulation` mesh; a volume (also an inflated body) renders its `Visual` mesh. Either may
+ * carry `Decorations` meshes that deform with it. The simulation and collision tetrahedral meshes
+ * of a volume are not render geometry.
+ */
+export function usdDeformableVisuals(
+  usdLink: THREE.Object3D,
+  link: UrdfLink,
+): THREE.Object3D[] | null {
+  let body: THREE.Object3D | undefined;
+  if (link.bodyModel === 'surface_deformable') {
+    body =
+      usdLink instanceof THREE.Mesh
+        ? usdLink
+        : usdLink.children.find((child) => child.name === 'simulation');
+  } else if (link.bodyModel === 'volume_deformable') {
+    body = usdLink.children.find((child) => child.name === 'Visual');
+  }
+  if (!body || !containsMesh(body)) {
+    return null;
+  }
+  const decorations = usdLink.children
+    .filter((child) => child !== body && child.name === 'Decorations')
+    .flatMap((scope) => [...scope.children]);
+  const objects: THREE.Object3D[] = [body, ...decorations];
+  for (const object of objects) {
+    object.traverse((item) => {
+      if (item instanceof THREE.Mesh) {
+        drawUsdMeshWhole(item);
+      }
+    });
+  }
+  return objects;
+}
+
+function containsMesh(root: THREE.Object3D): boolean {
+  let found = false;
+  root.traverse((object) => {
+    found ||= object instanceof THREE.Mesh;
+  });
+  return found;
 }
 
 function findNamedDescendant(root: THREE.Object3D, name: string): THREE.Object3D | null {

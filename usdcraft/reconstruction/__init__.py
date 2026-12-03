@@ -16,7 +16,7 @@
 
 """Reconstruction product package.
 
-Two execution arms share one core: the NVIDIA Provider arm (``usdcraft reconstruction`` and
+Two execution arms share one core: the Provider arm (``usdcraft reconstruction`` and
 ``reconstruction-batch``, direct execution) and the Codex arm (``usdcraft reconstruction-codex``,
 two-turn approval). Import the owning submodule directly; this package deliberately re-exports
 nothing so that lightweight modules stay cheap to import from the CLI.

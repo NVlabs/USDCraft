@@ -24,12 +24,25 @@ from pathlib import Path
 from typing import Any, cast
 
 from sdk._core.assets import resolve_mesh_path
+from sdk._core.loop_closure import loop_dependent_joints
 
 GENERATION_MOVABLE_BODY_PHYSICS_CHECK = "check_generation_movable_body_physics"
 GENERATION_INTERACTIVE_JOINT_PHYSICS_CHECK = "check_generation_interactive_joint_physics"
 GENERATION_GRAVITY_HOLD_COVERAGE_CHECK = "check_generation_gravity_hold_coverage"
 GENERATION_GRAVITY_HOLD_NEWTON_IMPEDANCE_CHECK = "check_generation_gravity_hold_newton_impedance"
 GENERATION_PHYSX_ARMATURE_STABILITY_CHECK = "check_generation_physx_armature_stability"
+GENERATION_ROD_ARMATURE_CHECK = "check_generation_rod_armature"
+GENERATION_DEFORMABLE_ATTACHMENT_HOLDING_CHECK = "check_generation_deformable_attachment_holding"
+GENERATION_SOFT_BAG_LOOSE_CONTENTS_CHECK = "check_generation_soft_bag_loose_contents"
+GENERATION_SURFACE_STACKED_LAYERS_CHECK = "check_generation_surface_stacked_layers"
+GENERATION_JOINTED_ACCESSORY_PINS_CHECK = "check_generation_jointed_accessory_pins"
+GENERATION_SIBLING_LINK_CONTACT_CHECK = "check_generation_sibling_link_contact"
+GENERATION_REPEATED_VISUAL_CHECK = "check_generation_repeated_visual"
+GENERATION_INSIDE_OUT_SURFACE_CHECK = "check_generation_inside_out_surface"
+GENERATION_SURFACE_STRAP_ON_VOLUME_CHECK = "check_generation_surface_strap_on_volume"
+GENERATION_HANDLE_ANCHOR_CHECK = "check_generation_handle_anchor"
+GENERATION_FITTING_ANCHOR_CHECK = "check_generation_fitting_anchor"
+GENERATION_LIGHT_LINK_CHECK = "check_generation_light_link"
 
 _GENERATION_GRAVITY_ACCELERATION = 9.81
 _GENERATION_GRAVITY_POSE_SAMPLES = 65
@@ -41,6 +54,15 @@ _GENERATION_PHYSX_ARMATURE_PROXY_MAX_RATIO = 100.0
 
 def _enum_token(value: object) -> str:
     return str(getattr(value, "value", value)).strip().lower()
+
+
+def _rigid_in_simulation(part: object) -> bool:
+    """A rigid Part, or a non-rigid Part welded in its static rest shape; not a dynamic
+    surface or volume."""
+    return (
+        getattr(part, "surface_deformable", None) is None
+        and getattr(part, "volume_deformable", None) is None
+    )
 
 
 def _generation_movable_rigid_parts(object_model: object) -> tuple[object, ...]:
@@ -58,11 +80,7 @@ def _generation_movable_rigid_parts(object_model: object) -> tuple[object, ...]:
         for part in parts
         if isinstance((name := getattr(part, "name", None)), str) and name
     }
-    rigid_names = {
-        name
-        for name, part in part_by_name.items()
-        if _enum_token(getattr(part, "body_model", "rigid")) == "rigid"
-    }
+    rigid_names = {name for name, part in part_by_name.items() if _rigid_in_simulation(part)}
     articulations = list(getattr(object_model, "articulations", ()) or ())
     rigid_articulations = [
         articulation
@@ -235,7 +253,7 @@ def _generation_native_articulation_components(
         for part in parts
         if isinstance((name := getattr(part, "name", None)), str)
         and name
-        and _enum_token(getattr(part, "body_model", "rigid")) == "rigid"
+        and _rigid_in_simulation(part)
     }
     native_joints = [
         articulation
@@ -910,7 +928,7 @@ def _gravity_hold_estimate(
 
     part_inputs: list[tuple[object, float, tuple[float, float, float], str]] = []
     for part in subtree_parts:
-        if _enum_token(getattr(part, "body_model", "rigid")) != "rigid":
+        if not _rigid_in_simulation(part):
             continue
         inertial = getattr(part, "inertial", None)
         mass: Any = None if inertial is None else getattr(inertial, "mass", None)
@@ -993,13 +1011,22 @@ def _check_generation_gravity_hold_coverage(
     coverage_warnings: list[str] = []
     newton_impedance_failures: list[str] = []
     newton_impedance_warnings: list[str] = []
+    looped = loop_dependent_joints(object_model)
     for articulation in list(getattr(object_model, "articulations", ()) or ()):
         joint_type = _enum_token(getattr(articulation, "articulation_type", ""))
         if joint_type not in {"revolute", "continuous", "prismatic"}:
             continue
+        if getattr(articulation, "name", None) in looped:
+            # A closed loop's other joints move with its driver, which carries the hold (a gas
+            # strut's cylinder pivot and slide with the lid hinge).
+            continue
         meta = getattr(articulation, "meta", None)
         intent = meta.get(_GENERATION_GRAVITY_HOLD_META_KEY) if isinstance(meta, dict) else None
         if intent is False:
+            continue
+        if getattr(articulation, "mimic", None) is not None:
+            # A mimic follower moves with its leader, which carries the hold; it cannot be posed
+            # on its own (a folding fan's ribs following the first one).
             continue
         if intent is not None and intent is not True:
             coverage_failures.append(
@@ -1123,6 +1150,475 @@ def _check_generation_gravity_hold_coverage(
         ctx.warn(f"{GENERATION_GRAVITY_HOLD_COVERAGE_CHECK}: {finding}")
     for finding in newton_impedance_warnings:
         ctx.warn(f"{GENERATION_GRAVITY_HOLD_NEWTON_IMPEDANCE_CHECK}: {finding}")
+
+
+def _check_generation_rod_armature(ctx: Any, object_model: object) -> None:
+    """Fail rods whose EI-derived joint armature is too small for the inertia they drive.
+
+    Recorded only for models with rods, so other compile reports keep their check list.
+    """
+
+    rod = importlib.import_module("sdk._core.rod")
+    if not any(
+        isinstance(getattr(joint, "meta", {}).get("usdcraft:rodJoint"), dict)
+        for joint in getattr(object_model, "articulations", ()) or ()
+    ):
+        return
+    findings = list(rod.rod_armature_errors(object_model))
+    ctx.check(
+        GENERATION_ROD_ARMATURE_CHECK,
+        not findings,
+        _format_generation_physics_findings(
+            "A rod is too limp for the mass it drives for PhysX to start it. Findings:",
+            findings,
+        ),
+    )
+
+
+def _has_deformable_attachment(object_model: object) -> bool:
+    """Whether a FIXED edge or ``model.attach`` joins a dynamic surface or volume."""
+
+    parts = {getattr(part, "name", None): part for part in getattr(object_model, "parts", ())}
+    joints = [
+        joint
+        for joint in getattr(object_model, "articulations", ()) or ()
+        if _enum_token(getattr(joint, "articulation_type", "")) == "fixed"
+    ]
+    joints += list(getattr(object_model, "attachments", ()) or ())
+    return any(
+        name in parts and not _rigid_in_simulation(parts[name])
+        for joint in joints
+        for name in (getattr(joint, "parent", None), getattr(joint, "child", None))
+    )
+
+
+def deformable_check_measurements(
+    object_model: object, *, asset_root: Path | None
+) -> dict[str, Any] | None:
+    """The raw measurements of the deformable authoring checks, from one export of the physics
+    layer; ``None`` for a model without a dynamic surface or volume."""
+
+    if all(_rigid_in_simulation(part) for part in getattr(object_model, "parts", ()) or ()):
+        return None
+    export = importlib.import_module("sdk._core._usd_export")
+    checks = importlib.import_module("sdk._core._deformable_checks")
+    with export.physics_stage_exporter(object_model, asset_root=asset_root) as exporter:
+        attachments = exporter.attachment_metrics() if exporter._deformable_attachments else []
+        holders = export.surface_holders(exporter) if exporter._surface_paths else {}
+        return {
+            "attachments": attachments,
+            "loose_contents": checks.measure_loose_contents(exporter, holders),
+            "stacked_layers": checks.measure_stacked_layers(exporter),
+            "jointed_accessories": checks.measure_jointed_accessories(exporter, attachments),
+            "handle_anchors": checks.measure_handle_anchors(exporter, attachments),
+            "fitting_anchors": checks.measure_fitting_anchors(exporter, attachments),
+        }
+
+
+# An operated link this light, or lighter than this share of the inertia a mimic follower reflects
+# onto its joint, is moved by contact and drive impulses rather than by its own dynamics: a 7 mg
+# pin reached 0.29 of its travel while 0.15 g reached it, and a vise's screw coupled at 1257
+# rad/m to a 50 g jaw reflected about 169 kg onto it.
+LIGHT_LINK_MIN_KG = 1e-4
+LIGHT_LINK_MIN_REFLECTED_SHARE = 0.01
+
+
+def _axis_inertia(part: Any, axis: Any) -> float:
+    """``part``'s inertia about its joint axis (the inertia tensor along the unit axis, about its
+    centre of mass), kg m^2."""
+    import numpy as np
+
+    inertial = getattr(part, "inertial", None)
+    if inertial is None:
+        return 0.0
+    i = inertial.inertia
+    tensor = np.array(
+        [[i.ixx, i.ixy, i.ixz], [i.ixy, i.iyy, i.iyz], [i.ixz, i.iyz, i.izz]], dtype=float
+    )
+    a = np.asarray(axis if axis is not None else (0.0, 0.0, 1.0), dtype=float)
+    norm = float(np.linalg.norm(a))
+    return float(a @ tensor @ a) / (norm * norm) if norm > 0 else 0.0
+
+
+def light_link_findings(object_model: object) -> list[str]:
+    """Scalar joints whose moving link is lighter than LIGHT_LINK_MIN_KG, or carries less than
+    LIGHT_LINK_MIN_REFLECTED_SHARE of what a mimic follower reflects onto the joint (the
+    follower's mass or axis inertia times the multiplier squared, in the leader's units)."""
+    parts = {str(getattr(p, "name", "")): p for p in getattr(object_model, "parts", ()) or ()}
+    joints = list(getattr(object_model, "articulations", ()) or ())
+    by_name = {str(getattr(j, "name", "")): j for j in joints}
+
+    def effective(joint: Any) -> float:
+        part = parts.get(str(getattr(joint, "child", "")))
+        if part is None or getattr(part, "inertial", None) is None:
+            return 0.0
+        if _enum_token(getattr(joint, "articulation_type", "")) == "prismatic":
+            return float(part.inertial.mass)
+        return _axis_inertia(part, getattr(joint, "axis", None))
+
+    findings = []
+    for joint in joints:
+        if _enum_token(getattr(joint, "articulation_type", "")) not in {
+            "revolute",
+            "continuous",
+            "prismatic",
+        }:
+            continue
+        if isinstance((getattr(joint, "meta", None) or {}).get("usdcraft:rodJoint"), dict):
+            continue
+        child = parts.get(str(getattr(joint, "child", "")))
+        mass = float(getattr(getattr(child, "inertial", None), "mass", 0.0) or 0.0)
+        if 0.0 < mass < LIGHT_LINK_MIN_KG:
+            findings.append(
+                f"Joint {getattr(joint, 'name', '')!r} moves {getattr(joint, 'child', '')!r} of "
+                f"{1000 * mass:.3f} g, under {1000 * LIGHT_LINK_MIN_KG:.1f} g: PhysX moves so light "
+                "a link by contact impulses, and it falls short of its travel. Give it at least "
+                f"{1000 * LIGHT_LINK_MIN_KG:.1f} g (a pin, a button, a catch)."
+            )
+    for follower in joints:
+        mimic = getattr(follower, "mimic", None)
+        leader = by_name.get(str(getattr(mimic, "joint", ""))) if mimic is not None else None
+        if leader is None:
+            continue
+        reflected = effective(follower) * float(getattr(mimic, "multiplier", 1.0)) ** 2
+        own = effective(leader)
+        if reflected > 0 and own < LIGHT_LINK_MIN_REFLECTED_SHARE * reflected:
+            findings.append(
+                f"Mimic joint {getattr(follower, 'name', '')!r} reflects about {reflected:.3g} "
+                f"(kg or kg m^2) onto {getattr(leader, 'name', '')!r}, over "
+                f"{1 / LIGHT_LINK_MIN_REFLECTED_SHARE:.0f} times its own link's {own:.3g}: the "
+                "leader moves as if that heavy and falls short of its travel. Couple no fast "
+                "follower (a screw) to it by mimic; fix it or leave it free instead."
+            )
+    return findings
+
+
+def _check_generation_light_links(ctx: Any, object_model: object) -> None:
+    for finding in light_link_findings(object_model):
+        ctx.warn(f"{GENERATION_LIGHT_LINK_CHECK}: {finding}")
+
+
+def _check_generation_deformable_bodies(
+    ctx: Any, object_model: object, *, asset_root: Path | None
+) -> None:
+    """The authoring checks of dynamic surfaces and volumes, measured on the exported physics
+    stage as the compile report's metrics are.
+
+    Fails deformable attachments that pin no node and self-colliding surfaces drawn with many
+    stacked layers at a tiny rest offset; warns below ``MIN_HOLDING_VERTICES``, for loose
+    contents in a free-standing soft bag and for a jointed accessory pinned by a few nodes. A
+    failing check is recorded only for models it measures, so other compile reports keep their
+    check list.
+    """
+
+    measured = deformable_check_measurements(object_model, asset_root=asset_root)
+    if measured is None:
+        return
+    attachment = importlib.import_module("sdk._core._usd_attachment")
+    checks = importlib.import_module("sdk._core._deformable_checks")
+    for name, findings in (
+        (
+            GENERATION_SOFT_BAG_LOOSE_CONTENTS_CHECK,
+            checks.loose_contents_findings(measured["loose_contents"]),
+        ),
+        (
+            GENERATION_JOINTED_ACCESSORY_PINS_CHECK,
+            checks.jointed_accessory_findings(measured["jointed_accessories"]),
+        ),
+    ):
+        for finding in findings:
+            ctx.warn(f"{name}: {finding}")
+    if measured["stacked_layers"]:
+        stacked = checks.stacked_layer_findings(measured["stacked_layers"])
+        ctx.check(
+            GENERATION_SURFACE_STACKED_LAYERS_CHECK,
+            not stacked,
+            _format_generation_physics_findings(
+                "A surface's stacked layers overflow PhysX self-collision. Findings:", stacked
+            ),
+        )
+    if not measured["attachments"] or not _has_deformable_attachment(object_model):
+        return
+    for finding in checks.strap_on_volume_findings(
+        checks.measure_straps_on_volumes(measured["attachments"])
+    ):
+        ctx.warn(f"{GENERATION_SURFACE_STRAP_ON_VOLUME_CHECK}: {finding}")
+    for finding in checks.handle_anchor_findings(measured["handle_anchors"]):
+        ctx.warn(f"{GENERATION_HANDLE_ANCHOR_CHECK}: {finding}")
+    for finding in checks.fitting_anchor_findings(measured["fitting_anchors"]):
+        ctx.warn(f"{GENERATION_FITTING_ANCHOR_CHECK}: {finding}")
+    errors, warnings = attachment.attachment_holding_findings(measured["attachments"])
+    for finding in warnings:
+        ctx.warn(f"{GENERATION_DEFORMABLE_ATTACHMENT_HOLDING_CHECK}: {finding}")
+    ctx.check(
+        GENERATION_DEFORMABLE_ATTACHMENT_HOLDING_CHECK,
+        not errors,
+        _format_generation_physics_findings(
+            "A deformable attachment holds nothing in place. Findings:", errors
+        ),
+    )
+
+
+# Two links of one articulation that can move against each other and lie this close at rest are
+# in contact from the first step: PhysX filters a link's contacts with its parent and children
+# only. Two steel headband halves of earmuffs, each on a revolute joint to the crown, drawn with
+# their end faces coinciding at the crown pushed each other past a joint limit and went non-finite
+# at step 428; filtering that one pair, or starting each half 2 mm off the centre plane, let it
+# rest (Isaac Sim 6.0.1).
+SIBLING_LINK_CONTACT_DISTANCE = 0.0005
+
+
+def measure_sibling_link_contacts(
+    ctx: Any, object_model: object, *, within: float = SIBLING_LINK_CONTACT_DISTANCE
+) -> list[dict[str, Any]]:
+    """Pairs of rigid links of one native articulation, neither the other's parent, that a
+    moving joint lets move against each other and whose colliders lie ``within`` of each other
+    in the rest pose. Articulations with a rod are skipped: their self-collision is off."""
+
+    found: list[dict[str, Any]] = []
+    elements = ctx._exact_world_elements()
+    for parts, joints in _generation_native_articulation_components(object_model):
+        if len(parts) < 3 or any(
+            isinstance((getattr(joint, "meta", None) or {}).get("usdcraft:rodJoint"), dict)
+            for joint in joints
+        ):
+            continue
+        # Each link's parent and whether the joint to it moves. Two links push each other only
+        # when each moves on a joint of its own below the link they both hang from: a book cover
+        # hinged at a gutter strip welded to the text block only rests against it.
+        up: dict[str, tuple[str, bool]] = {}
+        adjacent: set[frozenset[str]] = set()
+        for joint in joints:
+            parent, child = str(getattr(joint, "parent")), str(getattr(joint, "child"))
+            adjacent.add(frozenset((parent, child)))
+            up[child] = (parent, _enum_token(getattr(joint, "articulation_type", "")) != "fixed")
+
+        def chain(name: str) -> list[tuple[str, bool]]:
+            links = [(name, False)]
+            while name in up and len(links) <= len(up):
+                name, moving = up[name]
+                links[-1] = (links[-1][0], moving)
+                links.append((name, False))
+            return links
+
+        def both_move(first: str, second: str) -> bool:
+            a, b = chain(first), chain(second)
+            common = {name for name, _ in a} & {name for name, _ in b}
+
+            def moves(links: list[tuple[str, bool]]) -> bool:
+                for name, moving in links:
+                    if name in common:
+                        return False
+                    if moving:
+                        return True
+                return False
+
+            return bool(common) and moves(a) and moves(b)
+
+        names = sorted(str(getattr(part, "name")) for part in parts)
+        boxes: dict[str, tuple[list[float], list[float]]] = {}
+        for name in names:
+            if not elements.get(name):
+                continue
+            intervals = [
+                ctx._elements_projection_interval(elements[name], axis=axis)
+                for axis in ("x", "y", "z")
+            ]
+            boxes[name] = ([low for low, _ in intervals], [high for _, high in intervals])
+        for index, first in enumerate(names):
+            for second in names[index + 1 :]:
+                if (
+                    first not in boxes
+                    or second not in boxes
+                    or frozenset((first, second)) in adjacent
+                    or not both_move(first, second)
+                ):
+                    continue
+                (low_a, high_a), (low_b, high_b) = boxes[first], boxes[second]
+                if any(
+                    low_a[axis] > high_b[axis] + within or low_b[axis] > high_a[axis] + within
+                    for axis in range(3)
+                ):
+                    continue
+                distance, collided = ctx._exact_pair_distance(elements[first], elements[second])
+                if collided or distance <= within:
+                    found.append(
+                        {
+                            "links": [first, second],
+                            "distance_m": max(0.0, float(distance)),
+                            "overlapping": bool(collided) or distance < 0,
+                        }
+                    )
+    return found
+
+
+def _check_generation_sibling_link_contact(ctx: Any, object_model: object) -> None:
+    """Warn about links of one articulation that are not parent and child and touch at rest."""
+
+    for item in measure_sibling_link_contacts(ctx, object_model):
+        first, second = item["links"]
+        state = (
+            "overlap" if item["overlapping"] else f"lie {item['distance_m'] * 1000:.2g} mm apart"
+        )
+        ctx.warn(
+            f"{GENERATION_SIBLING_LINK_CONTACT_CHECK}: links {first!r} and {second!r} of one "
+            f"articulation {state} at rest. They are not parent and child, so PhysX keeps "
+            "their contact, and the joints between them let them push each other from the first "
+            "step (two headband halves meeting end to end at the crown drove their joints past "
+            "the limits). Leave a gap of a few millimetres between them, or join them through "
+            "the part they meet at."
+        )
+
+
+def _check_generation_repeated_visual(ctx: Any, object_model: object) -> None:
+    """Warn about two visuals with the same geometry at the same place in the rest pose."""
+
+    geometry_qc = importlib.import_module("sdk._core.geometry_qc")
+    try:
+        world = geometry_qc.compute_part_world_transforms(object_model, {})
+    except Exception:
+        return
+    seen: dict[tuple[str, tuple[float, ...]], str] = {}
+    for part in list(getattr(object_model, "parts", ()) or ()):
+        part_tf = world.get(str(getattr(part, "name", "")))
+        if part_tf is None:
+            continue
+        for index, visual in enumerate(list(getattr(part, "visuals", ()) or ())):
+            tf = geometry_qc._mat4_mul(part_tf, geometry_qc._origin_to_mat4(visual.origin))
+            place = tuple(round(value, 6) + 0.0 for row in tf for value in row)
+            label = f"{getattr(part, 'name')}/{getattr(visual, 'name', None) or index}"
+            first = seen.setdefault((repr(visual.geometry), place), label)
+            if first != label:
+                ctx.warn(
+                    f"{GENERATION_REPEATED_VISUAL_CHECK}: visuals {first!r} and {label!r} are "
+                    "the same geometry at the same place at rest. Draw each piece once: a pin, "
+                    "rivet, axle or pivot boss joining two Parts belongs to the Part it is fixed "
+                    "in, and a repeated piece needs its own place. Coincident copies render as "
+                    "one surface fighting itself, and USD validators reject coincident identical "
+                    "meshes."
+                )
+
+
+def _visual_world_mesh(geometry: object, tf: Any, *, asset_root: Path) -> Any:
+    """``geometry`` as a trimesh in the world frame, or None for a geometry it cannot build."""
+
+    import numpy as np
+    import trimesh
+
+    from sdk._core.types import Box, Cylinder, Mesh, Sphere
+
+    if isinstance(geometry, Box):
+        mesh = trimesh.creation.box(extents=geometry.size)
+    elif isinstance(geometry, Cylinder):
+        mesh = trimesh.creation.cylinder(radius=geometry.radius, height=geometry.length)
+    elif isinstance(geometry, Sphere):
+        mesh = trimesh.creation.icosphere(subdivisions=2, radius=geometry.radius)
+    elif isinstance(geometry, Mesh) and geometry.filename is not None:
+        path = getattr(geometry, "materialized_path", None) or resolve_mesh_path(
+            geometry.filename, assets=asset_root, ensure_dir=False
+        )
+        mesh = trimesh.load_mesh(path, force="mesh")
+        scale = _vec3_finite(getattr(geometry, "scale", None))
+        if scale is not None:
+            mesh.apply_scale(scale)
+    else:
+        return None
+    mesh.apply_transform(np.asarray(tf, dtype=float))
+    return mesh
+
+
+def _check_generation_inside_out_surface(
+    ctx: Any, object_model: object, *, asset_root: Path, grid: int = 30
+) -> None:
+    """Warn about visuals whose back faces are what a camera sees at rest.
+
+    Parallel rays from 26 directions hit the assembled visuals; a visual whose first hits land on
+    back faces (normal along the ray) shows its inside wherever a renderer culls back faces."""
+
+    import itertools
+
+    import numpy as np
+    import trimesh
+
+    geometry_qc = importlib.import_module("sdk._core.geometry_qc")
+    try:
+        world = geometry_qc.compute_part_world_transforms(object_model, {})
+    except Exception:
+        return
+    meshes: list[Any] = []
+    labels: list[str] = []
+    for part in list(getattr(object_model, "parts", ()) or ()):
+        part_tf = world.get(str(getattr(part, "name", "")))
+        if part_tf is None:
+            continue
+        for index, visual in enumerate(list(getattr(part, "visuals", ()) or ())):
+            tf = geometry_qc._mat4_mul(part_tf, geometry_qc._origin_to_mat4(visual.origin))
+            try:
+                mesh = _visual_world_mesh(visual.geometry, tf, asset_root=asset_root)
+            except Exception:
+                mesh = None
+            if mesh is None or not len(mesh.faces):
+                continue
+            meshes.append(mesh)
+            labels.append(f"{getattr(part, 'name')}/{getattr(visual, 'name', None) or index}")
+    if not meshes:
+        return
+    owner = np.repeat(np.arange(len(meshes)), [len(mesh.faces) for mesh in meshes])
+    scene = trimesh.util.concatenate(meshes)
+    corners = scene.vertices[scene.faces]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    centre = scene.bounds.mean(axis=0)
+    reach = float(np.linalg.norm(scene.extents)) * 0.6
+    step = 2.0 * reach / (grid - 1)
+    hits = np.zeros(len(meshes), dtype=int)
+    back = np.zeros(len(meshes), dtype=int)
+    for direction in itertools.product((-1.0, 0.0, 1.0), repeat=3):
+        if not any(direction):
+            continue
+        # An orthographic depth buffer of grid x grid pixels looking along d: each pixel keeps
+        # the nearest triangle covering it.
+        d = np.asarray(direction) / np.linalg.norm(direction)
+        u = np.cross(d, (0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0))
+        u /= np.linalg.norm(u)
+        v = np.cross(d, u)
+        rel = corners - centre
+        pu, pv, pz = rel @ u, rel @ v, rel @ d
+        i0 = np.clip(np.ceil((pu.min(axis=1) + reach) / step), 0, grid).astype(int)
+        i1 = np.clip(np.floor((pu.max(axis=1) + reach) / step), -1, grid - 1).astype(int)
+        j0 = np.clip(np.ceil((pv.min(axis=1) + reach) / step), 0, grid).astype(int)
+        j1 = np.clip(np.floor((pv.max(axis=1) + reach) / step), -1, grid - 1).astype(int)
+        ni, nj = np.maximum(i1 - i0 + 1, 0), np.maximum(j1 - j0 + 1, 0)
+        count = ni * nj
+        tri = np.repeat(np.arange(len(count)), count)
+        k = np.arange(len(tri)) - np.repeat(np.cumsum(count) - count, count)
+        ii, jj = i0[tri] + k // nj[tri], j0[tri] + k % nj[tri]
+        x, y = ii * step - reach, jj * step - reach
+        (ax, bx, cx), (ay, by, cy) = pu[tri].T, pv[tri].T
+        area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            wb = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / area
+            wc = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / area
+            wa = 1.0 - wb - wc
+        inside = (np.abs(area) > 1e-18) & (wa >= -1e-9) & (wb >= -1e-9) & (wc >= -1e-9)
+        tri, pixel = tri[inside], (ii * grid + jj)[inside]
+        za, zb, zc = pz[tri].T
+        depth = wa[inside] * za + wb[inside] * zb + wc[inside] * zc
+        order = np.lexsort((depth, pixel))
+        first = order[np.r_[True, pixel[order][1:] != pixel[order][:-1]]] if len(order) else order
+        nearest = tri[first]
+        np.add.at(hits, owner[nearest], 1)
+        np.add.at(back, owner[nearest], (normals[nearest] @ d > 0.0).astype(int))
+    for index in map(int, np.flatnonzero((back >= 20) & (back >= 0.03 * np.maximum(hits, 1)))):
+        ctx.warn(
+            f"{GENERATION_INSIDE_OUT_SURFACE_CHECK}: {back[index] / hits[index]:.0%} of what a "
+            f"camera sees of visual {labels[index]!r} at rest is the back of its faces, so "
+            "renderers that cull back faces show it inside out or with holes. Wind every face "
+            "counter-clockwise seen from outside (the right-hand normal points out of the solid); "
+            "give LatheGeometry and ExtrudeGeometry a closed profile that never crosses itself; "
+            "and subdivide flat faces before warp_geometry so a warped surface cannot pass "
+            "through another; close an open surface that can be seen from both sides or give it a "
+            "thickness."
+        )
 
 
 def _check_generation_physics_completeness(ctx: Any, object_model: object) -> None:

@@ -38,6 +38,7 @@ from storage.collections import CollectionStore
 from storage.record_mutations import RecordMutationStore
 from storage.repo import StorageRepo
 from storage.revisions import INITIAL_REVISION_ID, revision_artifacts_payload
+from usdcraft.training import SCHEMA_VERSION as ANNOTATION_SCHEMA_VERSION
 from viewer.api.app import create_app
 from viewer.api.file_resolver import ViewerFileResolver
 from viewer.api.routes.records import (
@@ -360,6 +361,7 @@ def test_generation_record_list_and_inspiration_image(tmp_path: Path) -> None:
     ]
     assert detail.record["pipeline"] == "generation"
     assert detail.provenance is not None
+    assert detail.summary.simulation_fidelity is None
     assert history.active_revision_id == INITIAL_REVISION_ID
     assert [revision.revision_id for revision in history.revisions] == [INITIAL_REVISION_ID]
 
@@ -444,13 +446,18 @@ def test_api_exposes_only_narrow_workbench_mutations(tmp_path: Path) -> None:
         for method in methods
         if method in {"post", "put", "patch", "delete"}
     }
-    # Rating and explicitly confirmed deletion are the only mutations, for both canonical
-    # pipelines; everything else stays a read-only projection.
+    # Rating and explicitly confirmed deletion are the only record mutations, for both canonical
+    # pipelines; the one other write is derived simulation results (starting or cancelling a
+    # simulation, deleting its result). Everything else stays a read-only projection.
     assert mutating_routes == {
         ("/api/records/{record_id}", "delete"),
         ("/api/records/{record_id}/rating", "put"),
         ("/api/reconstruction-records/{record_id}", "delete"),
         ("/api/reconstruction-records/{record_id}/rating", "put"),
+        ("/api/records/{record_id}/simulations", "post"),
+        ("/api/records/{record_id}/simulations/{sim_id}", "delete"),
+        ("/api/reconstruction-records/{record_id}/simulations", "post"),
+        ("/api/reconstruction-records/{record_id}/simulations/{sim_id}", "delete"),
     }
 
 
@@ -971,7 +978,7 @@ def test_read_only_viewer_refuses_mutations_and_announces_itself(tmp_path: Path)
     with pytest.raises(HTTPException) as refused:
         get_record_mutations(request)  # type: ignore[arg-type]
     assert refused.value.status_code == 403 and "read-only" in str(refused.value.detail)
-    health = asyncio.run(status_route(read_only_app.state.viewer_store, True))
+    health = asyncio.run(status_route(read_only_app.state.viewer_store, True, request))  # type: ignore[arg-type]
     assert health.read_only is True
     # projections are untouched
     assert read_only_app.state.viewer_store.record_summary("rec_generation_001") is not None
@@ -979,7 +986,11 @@ def test_read_only_viewer_refuses_mutations_and_announces_itself(tmp_path: Path)
     writable_app = create_app(repo_root=tmp_path)
     assert is_read_only(SimpleNamespace(app=writable_app)) is False  # type: ignore[arg-type]
     assert get_record_mutations(SimpleNamespace(app=writable_app)) is not None  # type: ignore[arg-type]
-    assert asyncio.run(status_route(writable_app.state.viewer_store, False)).read_only is False
+    writable = SimpleNamespace(app=writable_app)
+    assert (
+        asyncio.run(status_route(writable_app.state.viewer_store, False, writable)).read_only
+        is False
+    )  # type: ignore[arg-type]
 
 
 def test_read_only_flag_comes_from_the_environment_when_not_passed(
@@ -1091,3 +1102,89 @@ def test_wildcard_bind_turns_the_host_check_off(
     app = create_app(repo_root=tmp_path)
     assert app.state.allowed_hosts is None
     assert _status_code(app, "viewer-host.example:8770") == 200
+
+
+def test_interaction_annotations_are_a_read_only_projection_with_staleness(tmp_path: Path) -> None:
+    repo = StorageRepo(tmp_path)
+    repo.ensure_layout()
+    _write_generation_record(repo)
+    app = create_app(repo_root=tmp_path)
+    path = "/api/records/rec_generation_001/interactions"
+
+    status, missing = _asgi_json_request(app, "GET", path)
+    assert status == 200
+    assert missing["available"] is False
+    assert missing["command"] == "uv run usdcraft training-annotate rec_generation_001"
+    assert not repo.layout.record_training_dir("rec_generation_001").exists()
+
+    usdc = repo.layout.record_materialization_dir("rec_generation_001") / "isaac" / "model.usdc"
+    usdc.parent.mkdir(parents=True, exist_ok=True)
+    usdc.write_bytes(b"usd-bytes")
+    annotations = (
+        repo.layout.record_training_dir("rec_generation_001") / "interaction_annotations.json"
+    )
+    annotations.parent.mkdir(parents=True)
+    document = {
+        "schema": "usdcraft.training_interactions",
+        "schema_version": ANNOTATION_SCHEMA_VERSION,
+        "source": {"usd_sha256": hashlib.sha256(b"usd-bytes").hexdigest()},
+        "interactions": [{"name": "press_button", "kind": "press", "body": "body"}],
+    }
+    annotations.write_text(json.dumps(document), encoding="utf-8")
+
+    status, current = _asgi_json_request(app, "GET", path)
+    assert status == 200
+    assert current["available"] is True and current["stale"] is False
+    assert current["annotations"]["interactions"][0]["name"] == "press_button"
+
+    usdc.write_bytes(b"rebuilt")
+    status, stale = _asgi_json_request(app, "GET", path)
+    assert stale["available"] is True and stale["stale"] is True
+
+    assert current["issue"] is None
+
+    # Every earlier format version stays readable, flagged as outdated.
+    annotations.write_text(json.dumps({**document, "schema_version": 1}), encoding="utf-8")
+    status, older = _asgi_json_request(app, "GET", path)
+    assert older["available"] is True
+    assert "version 1 predates" in older["issue"]
+
+    for unreadable in (0, ANNOTATION_SCHEMA_VERSION + 1, "6", True):
+        annotations.write_text(
+            json.dumps({**document, "schema_version": unreadable}), encoding="utf-8"
+        )
+        status, rejected = _asgi_json_request(app, "GET", path)
+        assert rejected["available"] is False and "not one this Viewer reads" in rejected["issue"]
+
+    annotations.write_text(json.dumps({"schema": "other"}), encoding="utf-8")
+    status, foreign = _asgi_json_request(app, "GET", path)
+    assert foreign["available"] is False and foreign["issue"] == "unrecognized annotation schema"
+
+    # A Generation record is not served through the Reconstruction route, and vice versa.
+    status, _ = _asgi_json_request(
+        app, "GET", "/api/reconstruction-records/rec_generation_001/interactions"
+    )
+    assert status == 404
+    status, _ = _asgi_json_request(app, "GET", "/api/records/rec_missing/interactions")
+    assert status == 404
+
+
+def test_generation_detail_shows_the_declared_simulation_fidelity(tmp_path: Path) -> None:
+    repo = StorageRepo(tmp_path)
+    repo.ensure_layout()
+    _write_generation_record(repo)
+    record_path = repo.layout.record_metadata_path("rec_generation_001")
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["simulation_fidelity"] = "reduced_order"
+    record["simulation_limitations"] = ["drawstring does not cinch"]
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    app = create_app(repo_root=tmp_path)
+    detail = asyncio.run(record_detail("rec_generation_001", app.state.viewer_store))
+
+    fidelity = detail.summary.simulation_fidelity
+    assert fidelity is not None
+    assert fidelity.model_dump() == {
+        "fidelity": "reduced_order",
+        "limitations": ["drawstring does not cinch"],
+    }

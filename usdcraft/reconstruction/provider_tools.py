@@ -48,6 +48,26 @@ AXIAL_TEXT_LOGICAL_PATH = "inputs/axial.txt"
 AXIAL_BRIEF_LOGICAL_PATH = "inputs/axial_brief.txt"
 EVIDENCE_MANIFEST_LOGICAL_PATH = "evidence_manifest.json"
 MEASURE_TOOL_NAME = "measure_face"
+PHOTO_TOOL_NAME = "compare_photo"
+PHOTO_TOOL_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "name": PHOTO_TOOL_NAME,
+    "description": (
+        "Compare the current compiled candidate at q=0 with the photographed object through the "
+        "registered calibrated camera. Requires compile_model or validate_model to succeed after "
+        "the latest model.py edit. Returns IoU against the object mask (and the source baseline), "
+        "per-part outline offsets in mm (outward = beyond the photographed outline, inward = "
+        "short of it), the largest disagreement regions with their staged-frame location, and an "
+        "attached overlay image."
+    ),
+    "parameters": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {},
+        "required": [],
+    },
+    "strict": True,
+}
 
 
 class ProviderAxialRunner(Protocol):
@@ -80,8 +100,13 @@ def default_axial_runner(
     return ProviderToolResult.ok({"text": text, "result": result})
 
 
-def build_reconstruction_tool_schemas() -> tuple[dict[str, Any], ...]:
-    """The Reconstruction Author's complete function-tool surface."""
+def build_reconstruction_tool_schemas(
+    *, photo_evidence: bool = False
+) -> tuple[dict[str, Any], ...]:
+    """The Reconstruction Author's complete function-tool surface.
+
+    ``photo_evidence`` adds ``compare_photo`` for a run with a registered photo package.
+    """
 
     schemas: list[dict[str, Any]] = []
     for schema in build_provider_tool_schemas():
@@ -264,7 +289,22 @@ def build_reconstruction_tool_schemas() -> tuple[dict[str, Any], ...]:
         {
             "type": "function",
             "name": "validate_model",
-            "description": "Default complete candidate checkpoint: check, compile, run AXIAL and render q=0 in one call. Stops on code/export failure. ok reports mechanical success; diagnostics_complete reports diagnostic execution success, not shape quality. Inspect the attached image and axial results before repairing. Use individual tools for targeted checks or additional views. validation_state reports author revision coverage, not visual acceptance.",
+            "description": (
+                "Complete candidate checkpoint: check, compile, "
+                + (
+                    "run AXIAL, compare with the registered photo and render q=0"
+                    if photo_evidence
+                    else "run AXIAL and render q=0"
+                )
+                + " in one call. Stops on code/export failure. ok reports mechanical success; "
+                "diagnostics_complete reports diagnostic execution success, not shape quality. "
+                "Inspect the attached image and axial results before repairing. After an edit, "
+                "write_model or apply_patch with validate: true runs this same checkpoint in the "
+                "edit call; call validate_model directly to re-validate without editing. Use "
+                "individual tools for targeted checks or additional views. validation_state "
+                "reports author "
+                "revision coverage, not visual acceptance."
+            ),
             "parameters": {
                 "type": "object",
                 "additionalProperties": False,
@@ -274,6 +314,8 @@ def build_reconstruction_tool_schemas() -> tuple[dict[str, Any], ...]:
             "strict": True,
         }
     )
+    if photo_evidence:
+        schemas.insert(-2, PHOTO_TOOL_SCHEMA)
     return tuple(json.loads(json.dumps(schema)) for schema in schemas)
 
 
@@ -306,6 +348,14 @@ class ReconstructionToolExecutor(ProviderToolExecutor):
                     else {AXIAL_TEXT_LOGICAL_PATH: workspace.axial_path}
                 ),
                 EVIDENCE_MANIFEST_LOGICAL_PATH: workspace.context_manifest_path,
+                **(
+                    {
+                        str(path.relative_to(workspace.root)): path
+                        for path in sorted(workspace.photo_evidence_dir.glob("*.json"))
+                    }
+                    if workspace.photo_evidence_dir is not None
+                    else {}
+                ),
             },
         )
         self.axial_runner = axial_runner
@@ -331,38 +381,63 @@ class ReconstructionToolExecutor(ProviderToolExecutor):
         return self.workspace.build_dir / "isaac" / "model.usdc"
 
     def execute(self, name: str, arguments: Mapping[str, Any]) -> ProviderToolExecution:
-        return self.track_validation(
+        return self.reduce_oversized(
             name,
-            self._execute(name, arguments),
-            {
-                "check_model": "check",
-                "compile_model": "compile",
-                "check_axial": "axial",
-                "render_candidate": "render",
-            },
+            self.track_validation(
+                name,
+                self._execute(name, arguments),
+                {
+                    "check_model": "check",
+                    "compile_model": "compile",
+                    "check_axial": "axial",
+                    "render_candidate": "render",
+                    **({PHOTO_TOOL_NAME: "photo"} if self.photo_evidence else {}),
+                },
+            ),
         )
+
+    def candidate_checkpoint(self) -> ProviderToolExecution:
+        """Check, compile, run AXIAL, compare the registered photo when present and render q=0."""
+        return self.validate_candidate(
+            [
+                ("axial", lambda: ProviderToolExecution(self._check_axial({}))),
+                *(
+                    [("photo", lambda: self._author_feedback(PHOTO_TOOL_NAME, {}))]
+                    if self.photo_evidence
+                    else []
+                ),
+                (
+                    "render",
+                    lambda: self._author_feedback(
+                        "render_candidate", {"azimuth": 45, "elevation": 30, "joints": []}
+                    ),
+                ),
+            ]
+        )
+
+    @property
+    def photo_evidence(self) -> bool:
+        return self.workspace.photo_evidence_dir is not None
 
     def validation_state(self, stages: tuple[str, ...] = ()) -> dict[str, Any]:
         """Report this Author's fixed stage set; ``stages`` exists only for signature parity."""
         del stages
-        return super().validation_state(("check", "compile", "axial", "render"))
+        return super().validation_state(
+            ("check", "compile", "axial", "photo", "render")
+            if self.photo_evidence
+            else ("check", "compile", "axial", "render")
+        )
 
     def _execute(self, name: str, arguments: Mapping[str, Any]) -> ProviderToolExecution:
         if name == "validate_model":
             if arguments:
                 return ProviderToolExecution(self._error("validate_model accepts no arguments."))
-            return self.validate_candidate(
-                [
-                    ("axial", lambda: ProviderToolExecution(self._check_axial({}))),
-                    (
-                        "render",
-                        lambda: self._author_feedback(
-                            "render_candidate", {"azimuth": 45, "elevation": 30, "joints": []}
-                        ),
-                    ),
-                ]
-            )
+            return self.candidate_checkpoint()
         if name in {"measure_mesh", "render_source", "render_candidate", "compare_part"}:
+            return self._author_feedback(name, arguments)
+        if name == PHOTO_TOOL_NAME and self.photo_evidence:
+            if arguments:
+                return ProviderToolExecution(self._error(f"{name} accepts no arguments."))
             return self._author_feedback(name, arguments)
         if name == AXIAL_TOOL_NAME:
             payload = self._check_axial(arguments)
@@ -400,6 +475,17 @@ class ReconstructionToolExecutor(ProviderToolExecutor):
                     out_dir=out,
                     bounds=arguments.get("bounds"),
                     max_points=arguments.get("max_points", 256),
+                )
+            elif name == PHOTO_TOOL_NAME:
+                if self.compile_success_revision != self.revision:
+                    raise ValueError(
+                        "compare_photo needs compile_model for the current revision first"
+                    )
+                from usdcraft.reconstruction.photo_evidence import compare_photo
+
+                assert self.workspace.photo_evidence_dir is not None
+                payload = compare_photo(
+                    self.workspace.photo_evidence_dir, self.workspace.build_dir, out_dir=out
                 )
             elif name == "compare_part":
                 if self.compile_success_revision != self.revision:
@@ -530,6 +616,7 @@ __all__ = [
     "AXIAL_TOOL_NAME",
     "FACE_NAMES",
     "MEASURE_TOOL_NAME",
+    "PHOTO_TOOL_NAME",
     "EVIDENCE_MANIFEST_LOGICAL_PATH",
     "FINISH_TOOL_NAME",
     "ProviderAxialRunner",

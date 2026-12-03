@@ -37,6 +37,7 @@ from usdcraft.pipeline.batch import (
     ProviderBatchResult,
     ProviderBatchRowResult,
     iter_batch_csv,
+    optional_boolean,
     optional_text,
     reject_unknown_columns,
     resolve_csv_relative_path,
@@ -56,6 +57,7 @@ GENERATION_CSV_COLUMNS = (
     "prompt",
     "image_path",
     "label",
+    "image_observation",
     "model",
     "reasoning",
     "api_style",
@@ -71,6 +73,7 @@ class ProviderBatchRow:
     model: str | None = None
     reasoning: str | None = None
     api_style: str | None = None
+    image_observation: bool = False
 
 
 def load_provider_batch(csv_path: Path) -> tuple[ProviderBatchRow, ...]:
@@ -101,6 +104,7 @@ def load_provider_batch(csv_path: Path) -> tuple[ProviderBatchRow, ...]:
                 model=runtime_override.model,
                 reasoning=runtime_override.reasoning,
                 api_style=runtime_override.api_style,
+                image_observation=optional_boolean(location, raw_row, "image_observation", False),
             )
         )
     return tuple(rows)
@@ -183,6 +187,7 @@ def execute_provider_batch(
             timeout_seconds=timeout_seconds,
             label=row.label,
             keep_workspace=keep_workspace,
+            image_observation=row.image_observation,
             batch_context=batch_context,
         )
         if row.api_style is not None or api_style != "responses":

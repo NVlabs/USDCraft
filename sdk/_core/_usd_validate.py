@@ -35,6 +35,8 @@ from ._usd_common import (
     _NEWTON_ENTRY_NAME,
     _PHYSX_ENTRY_NAME,
 )
+from ._usd_surface import validate_surfaces
+from ._usd_volume import validate_volumes
 from .errors import ValidationError
 
 
@@ -111,6 +113,10 @@ def _validate_usd_asset(
     checks = list(_GENERIC_VALIDATION_CHECKS)
     checks.append("vendor_namespace_isolation")
     _validate_physics_graph(stage, path)
+    if validate_surfaces(stage, backend):
+        checks.append("dynamic_surface_structure")
+    if validate_volumes(stage, backend):
+        checks.append("dynamic_volume_structure")
     if backend in {"physx", "newton"}:
         checks.extend(_PHYSICS_GRAPH_CHECKS)
         _validate_articulation_root_body_binding(stage, path, backend=backend)
@@ -448,6 +454,11 @@ def _validate_vendor_namespace(
             )
 
 
+def _excluded_from_articulation(prim: Usd.Prim) -> bool:
+    attribute = UsdPhysics.Joint(prim).GetExcludeFromArticulationAttr()
+    return bool(attribute and attribute.HasAuthoredValue() and attribute.Get())
+
+
 def _resolve_native_articulation_root_bindings(
     stage: Usd.Stage,
     *,
@@ -510,6 +521,10 @@ def _resolve_native_articulation_root_bindings(
             )
         parent_key = parent_path.pathString
         node_paths[parent_key] = parent_path
+        if _excluded_from_articulation(prim):
+            # A loop-closing joint (a closed rod) joins two bodies of one component and is
+            # solved outside the articulation tree.
+            continue
         adjacency.setdefault(parent_key, set()).add(child_key)
         adjacency[child_key].add(parent_key)
         incoming.add(child_key)
@@ -712,6 +727,8 @@ def _validate_physics_graph(stage: Usd.Stage, path: Path) -> None:
                 raise ValidationError(
                     f"USD joint body0 is not the declared parent at {prim.GetPath()}: {path}"
                 )
+        if _excluded_from_articulation(prim):
+            continue
         adjacency.setdefault(body0[0].pathString, set()).add(body1[0].pathString)
 
     visiting: set[str] = set()
@@ -751,7 +768,11 @@ def _validate_physx_schema_consistency(stage: Usd.Stage, path: Path) -> None:
             UsdPhysics.DriveAPI, drive_name
         ):
             raise ValidationError(f"PhysX scalar joint lost DriveAPI at {prim.GetPath()}: {path}")
-        needs_velocity = prim.GetCustomDataByKey("usdcraft:velocityLimit") is not None
+        # A hand-moved rigid joint keeps no velocity cap; only a driven or sprung one must.
+        needs_velocity = prim.GetCustomDataByKey("usdcraft:velocityLimit") is not None and (
+            prim.GetCustomDataByKey("usdcraft:jointDrive") is not None
+            or prim.GetCustomDataByKey("usdcraft:passiveSpring") is not None
+        )
         motion = prim.GetCustomDataByKey("usdcraft:motionProperties")
         resistance = prim.GetCustomDataByKey("usdcraft:physxJointResistance")
         armature = prim.GetCustomDataByKey("usdcraft:physxArmature")

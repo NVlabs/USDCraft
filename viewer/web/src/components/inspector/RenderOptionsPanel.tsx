@@ -69,7 +69,7 @@ const optionRows: OptionRow[] = [
   {
     key: "showGrid",
     label: "Grid",
-    description: "Ground-plane reference grid",
+    description: "Ground-plane grid and world axes",
     section: "display",
   },
   {
@@ -88,6 +88,18 @@ const optionRows: OptionRow[] = [
     key: "doubleSided",
     label: "Double-sided",
     description: "Render front & back faces",
+    section: "display",
+  },
+  {
+    key: "showLiquids",
+    label: "Liquids",
+    description: "Liquid bodies meshed from the declared liquid particles at rest",
+    section: "display",
+  },
+  {
+    key: "authoredTransparency",
+    label: "Authored transparency",
+    description: "Sheer films and nets at their exact authored opacity (off: floored for readability)",
     section: "display",
   },
   {

@@ -105,8 +105,6 @@ def test_mesh_preprocess_case_is_published_complete_without_any_render(tmp_path:
     assert axial_text.startswith("AXIAL\n")
     assert "[MICRO_SLICE_BOUNDS_Z192" in axial_text
     assert "[SLICE_STACK32 axis=Z " in axial_text
-    assert result.axial.is_file()
-    assert result.voxel_evidence.is_file()
     assert not (result.root / "source" / "preview").exists()
     manifest = json.loads(result.case_manifest.read_text(encoding="utf-8"))
     assert manifest["schema"] == "reconstruction_mesh_preprocess_case"
@@ -117,7 +115,6 @@ def test_mesh_preprocess_case_is_published_complete_without_any_render(tmp_path:
     assert result.axial.parent.name == "axial"
     assert manifest["canonical_record"] is False and manifest["agent_run"] is False
     assert manifest["preprocessing"]["subject_isolation"]["retained_component_count"] == 1
-    assert not (result.root / "source" / "preview").exists()
     for artifact in manifest["artifacts"].values():
         path = result.root / artifact["path"]
         assert _sha256(path) == artifact["sha256"]

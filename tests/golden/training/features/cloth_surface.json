@@ -1,0 +1,83 @@
+{
+ "schema": "usdcraft.training_interactions",
+ "schema_version": 6,
+ "conventions": {
+  "units": "meter, radian",
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "pose_frame": "interactions: the frame of the body each names (`body`); feature bounds: the body frame of a rigid feature, the rest frame of a surface or volume mesh, and the frame of `target.aabb_body` for a cable",
+  "pose": "position_m is where the operation acts; approach_axis the direction an end effector or object travels at contact",
+  "end_effector": "none assumed; consumers decide which poses their hardware executes"
+ },
+ "asset": {
+  "links": [],
+  "flexibles": [
+   {
+    "name": "cloth",
+    "type": "surface",
+    "representation": "surface_deformable",
+    "prim_path": "/Asset/Links/cloth",
+    "mass_kg": 0.016
+   }
+  ]
+ },
+ "interactions": [],
+ "features": [
+  {
+   "name": "hem",
+   "function": "edge",
+   "description": "",
+   "body": null,
+   "target": {
+    "type": "surface",
+    "prim_path": "/Asset/Links/cloth",
+    "vertices": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cloth",
+     "subset": "hem"
+    }
+   ],
+   "face_count": 16,
+   "aabb_in_body_m": [
+    [
+     -0.1,
+     -0.08,
+     0.0
+    ],
+    [
+     0.1,
+     -0.06,
+     0.0
+    ]
+   ],
+   "serves": [
+    "pinch_edge"
+   ],
+   "issues": []
+  }
+ ],
+ "symmetry": null,
+ "warnings": []
+}

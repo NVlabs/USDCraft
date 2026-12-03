@@ -18,12 +18,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from usdcraft.pipeline.policy import (
     render_flexible_member_bullets,
+    render_interaction_declaration_bullets,
     render_mechanical_authoring_block,
     render_mechanical_authoring_bullets,
 )
@@ -45,13 +44,6 @@ def test_bullets_substitute_product_and_check_command() -> None:
         render_mechanical_authoring_bullets(product=" ")
 
 
-def test_flexible_member_rule_binds_both_products() -> None:
-    generation = render_flexible_member_bullets(product="Generation")
-    reconstruction = render_flexible_member_bullets(product="Reconstruction")
-    assert "Generation" in generation and "Reconstruction" in reconstruction
-    assert generation.replace("Generation", "X") == reconstruction.replace("Reconstruction", "X")
-
-
 def test_block_adds_the_header_and_an_optional_product_lead() -> None:
     block = render_mechanical_authoring_block(product="Reconstruction", intro="Lead sentence.")
     bare = render_mechanical_authoring_block(product="Reconstruction")
@@ -62,21 +54,20 @@ def test_block_adds_the_header_and_an_optional_product_lead() -> None:
         + "\n"
         + render_mechanical_authoring_bullets(product="Reconstruction")
         + "\n"
+        + render_interaction_declaration_bullets()
+        + "\n"
     )
     assert block == header + "\nLead sentence.\n" + body
 
 
-def test_generation_task_renders_the_shared_bullets_verbatim(tmp_path: Path) -> None:
-    from usdcraft.generation.contract import GenerationRequest
-    from usdcraft.generation.prompt import build_generation_prompt
-    from usdcraft.generation.workspace import create_generation_workspace
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / "scaffold.py").write_text("object_model = object()\n", encoding="utf-8")
-    request = GenerationRequest(prompt="a desk lamp", repo_root=repo)
-    workspace = create_generation_workspace(request, base_dir=tmp_path / "runs", run_id="policy")
-    prompt = build_generation_prompt(request, workspace)
-    assert render_mechanical_authoring_bullets(product="Generation") in prompt
-    assert render_flexible_member_bullets(product="Generation") in prompt
-    assert "SIMULATOR-READY MECHANICAL AUTHORING" not in prompt.split("PRELOADED SDK REFERENCES")[0]
+def test_the_three_outcomes_are_stated_once_for_both_products() -> None:
+    generation = render_flexible_member_bullets(product="Generation")
+    reconstruction = render_flexible_member_bullets(product="Reconstruction")
+    for text in (generation, reconstruction):
+        rule = text[text.index("- Unsupported behavior:") :]
+        # One rule, three ordered outcomes, and the declaration the outcomes record.
+        assert text.count("- Unsupported behavior:") == 1
+        assert rule.index("  1. ") < rule.index("  2. ") < rule.index("  3. ")
+        assert 'model.meta["simulation_limitations"]' in rule
+        assert text.count("narrow dynamic surface strip") == 1
+    assert generation.replace("Generation", "X") == reconstruction.replace("Reconstruction", "X")

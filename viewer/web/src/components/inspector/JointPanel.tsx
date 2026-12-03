@@ -32,13 +32,21 @@ type JointPanelProps = {
   jointValues: Map<string, number>;
   onJointChange: (name: string, value: number) => void;
   onResetAll: () => void;
+  /** Shown but inert while a simulation playback poses the model. */
+  disabled?: boolean;
 };
 
 function isConstrainedJoint(joint: UrdfJoint): boolean {
   return joint.type !== "fixed" && joint.type !== "floating" && !joint.mimic;
 }
 
-export function JointPanel({ urdfSpec, jointValues, onJointChange, onResetAll }: JointPanelProps): JSX.Element {
+export function JointPanel({
+  urdfSpec,
+  jointValues,
+  onJointChange,
+  onResetAll,
+  disabled = false,
+}: JointPanelProps): JSX.Element {
   const constrainedJoints = (urdfSpec?.joints ?? []).filter(isConstrainedJoint);
   const scalarJointCount = constrainedJoints.filter(
     (joint) => joint.type === "revolute" || joint.type === "continuous" || joint.type === "prismatic",
@@ -55,7 +63,16 @@ export function JointPanel({ urdfSpec, jointValues, onJointChange, onResetAll }:
 
   return (
     <ScrollArea className="h-full">
-      <div className="space-y-2 pb-1">
+      {disabled ? (
+        <p className="mb-2 rounded-md bg-[var(--surface-2)] px-2 py-1.5 text-[10px] text-[var(--text-tertiary)]">
+          Joint controls are off while a simulation plays.
+        </p>
+      ) : null}
+      <div
+        className={disabled ? "pointer-events-none space-y-2 pb-1 opacity-45" : "space-y-2 pb-1"}
+        aria-disabled={disabled || undefined}
+        data-joints-locked={disabled || undefined}
+      >
         <div className="flex items-center justify-between">
           <span className="font-mono text-[10px] tabular-nums text-[#999]">
             {constrainedJoints.length} constrained · {floatingIslands.length}{" "}

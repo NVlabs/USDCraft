@@ -43,6 +43,7 @@ def _bounds(geometry):
 # --- containers ---------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_bottle_dimensions_and_manifold_validity() -> None:
     bottle = BottleGeometry(height=0.24, body_radius=0.035)
     mins, maxs = _bounds(bottle)

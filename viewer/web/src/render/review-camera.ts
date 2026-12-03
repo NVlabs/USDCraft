@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Shared review camera definition (A2+ point 8).
+ * Shared review camera definition.
  *
  * Review views are specified in the SAME convention as the numpy renderer
  * a Z-up robot frame where the eye sits at

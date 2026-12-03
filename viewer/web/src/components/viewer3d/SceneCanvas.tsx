@@ -30,6 +30,7 @@ import { OverlayLegend } from './OverlayLegend';
 import { useThreeScene } from './useThreeScene';
 import { ROBOT_GROUP_NAME, useUrdfLoader } from './useUrdfLoader';
 import { createEdgeLines } from './materials';
+import { attachInteractionOverlay, type InteractionOverlaySpec } from './interaction-overlay';
 import { attachJointOverlay, disposeOverlayObjects } from './joint-overlay';
 import { classifyFloatingIslands } from './floating-islands';
 import {
@@ -42,6 +43,12 @@ import {
   type FloatingPreviewController,
 } from './floating-preview-motion';
 import type { RenderOptions } from '@/components/viewer3d/useRenderOptions';
+import type { PhysicsLiquid } from '@/lib/types';
+import { attachLiquidBodies } from './liquid-surface';
+import { createPlaybackBinding } from './simulation-player';
+import { fitCameraToBox, updateCameraClipping } from './camera-utils';
+import type { DecodedPlayback, PlaybackClock } from '@/lib/simulation-playback';
+import { applyThinSurfaceTransparency } from './thin-surface';
 import { describeLinkVisuals, type UrdfSpec } from './urdf-parser';
 
 const CLICK_MOVE_THRESHOLD_PX = 5;
@@ -452,8 +459,12 @@ export interface SceneCanvasProps {
   selectionKey: string | null;
   jointPoseSignal: Map<string, number>;
   renderOptions: RenderOptions;
-  // Optional local OpenUSD file opened directly in the browser.
-  localUsdFile?: File | null;
+  /** The selected training-ready interaction drawn on its link; null hides it. */
+  interactionOverlay?: InteractionOverlaySpec | null;
+  /** Declared liquids meshed from their rest particles and hung on their container links. */
+  liquids?: readonly PhysicsLiquid[] | null;
+  /** A stored simulation played on the model; null shows the rest pose. */
+  simulationPlayback?: { data: DecodedPlayback; clock: PlaybackClock } | null;
   onUrdfSpecChange?: (spec: UrdfSpec | null, jointNodes: Map<string, THREE.Object3D> | null) => void;
   onInvalidateReady?: (invalidate: (() => void) | null) => void;
   onSnapshotReady?: (snapshot: SnapshotExporter | null) => void;
@@ -540,7 +551,9 @@ export function SceneCanvas({
   selectionKey,
   jointPoseSignal,
   renderOptions,
-  localUsdFile = null,
+  interactionOverlay = null,
+  liquids = null,
+  simulationPlayback = null,
   onUrdfSpecChange,
   onInvalidateReady,
   onSnapshotReady,
@@ -550,6 +563,8 @@ export function SceneCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const edgeLinesRef = useRef<THREE.LineSegments[]>([]);
   const jointOverlayRef = useRef<THREE.Object3D[]>([]);
+  const interactionOverlayRef = useRef<THREE.Object3D[]>([]);
+  const liquidMeshesRef = useRef<THREE.Mesh[]>([]);
   const floatingOverlayRef = useRef<FloatingBodyOverlay | null>(null);
   const floatingPreviewRef = useRef<ActiveFloatingPreview | null>(null);
   const partHighlightRef = useRef<THREE.LineSegments[]>([]);
@@ -588,7 +603,6 @@ export function SceneCanvas({
     gridGroup,
     axisGroup,
     invalidate,
-    localUsdFile,
   );
 
   const floatingClassification = useMemo(
@@ -663,6 +677,7 @@ export function SceneCanvas({
         axisGroup,
         shadowPlaneRef.current,
         ...jointOverlayRef.current,
+        ...interactionOverlayRef.current,
         ...(floatingOverlayRef.current?.objects ?? []),
         ...partHighlightRef.current,
         ...edgeLinesRef.current,
@@ -797,12 +812,16 @@ export function SceneCanvas({
     renderOptions.showSegmentColors,
   ]);
 
-  // Show/hide grid
+  // Show/hide the ground reference: grid and world axes together.
   useEffect(() => {
     if (gridGroup) {
       gridGroup.visible = renderOptions.showGrid;
     }
-  }, [gridGroup, renderOptions.showGrid]);
+    if (axisGroup) {
+      axisGroup.visible = renderOptions.showGrid;
+    }
+    invalidate();
+  }, [gridGroup, axisGroup, invalidate, renderOptions.showGrid]);
 
   useEffect(() => {
     if (!scene) {
@@ -946,6 +965,15 @@ export function SceneCanvas({
     urdfSpec,
   ]);
 
+  // Sheer films and nets: the readability floor, or the exact authored opacity.
+  useEffect(() => {
+    if (!scene || !urdfSpec) return;
+    const robot = scene.getObjectByName(ROBOT_GROUP_NAME);
+    if (!robot) return;
+    applyThinSurfaceTransparency(robot, renderOptions.authoredTransparency);
+    invalidate();
+  }, [scene, renderOptions.authoredTransparency, urdfSpec, invalidate]);
+
   // Double-sided materials
   useEffect(() => {
     if (!scene) return;
@@ -955,7 +983,9 @@ export function SceneCanvas({
     robot.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         const mat = obj.material;
-        const side = obj.userData.usdcraftCollision === true || renderOptions.doubleSided
+        const side = obj.userData.usdcraftCollision === true
+          || obj.userData.usdcraftThinSurface === true
+          || renderOptions.doubleSided
           ? THREE.DoubleSide
           : THREE.FrontSide;
         if (Array.isArray(mat)) {
@@ -1194,6 +1224,98 @@ export function SceneCanvas({
   }, [invalidate, jointFrames, renderOptions.showJointOverlay, scene, urdfSpec]);
 
   useEffect(() => {
+    disposeOverlayObjects(interactionOverlayRef.current);
+    interactionOverlayRef.current = [];
+
+    // jointFrames changes whenever the robot graph is rebuilt, so markers re-attach to new links.
+    if (!interactionOverlay || !urdfSpec || !jointFrames || !scene) {
+      invalidate();
+      return;
+    }
+    const robot = scene.getObjectByName(ROBOT_GROUP_NAME);
+    if (!robot) {
+      return;
+    }
+    interactionOverlayRef.current = attachInteractionOverlay(robot, interactionOverlay);
+    invalidate();
+
+    return () => {
+      disposeOverlayObjects(interactionOverlayRef.current);
+      interactionOverlayRef.current = [];
+    };
+  }, [interactionOverlay, invalidate, jointFrames, scene, urdfSpec]);
+
+  // jointFrames changes whenever the robot graph is rebuilt, so liquids re-attach to new links.
+  useEffect(() => {
+    disposeOverlayObjects(liquidMeshesRef.current);
+    liquidMeshesRef.current = [];
+    if (!liquids || liquids.length === 0 || !urdfSpec || !jointFrames || !scene) {
+      return;
+    }
+    const robot = scene.getObjectByName(ROBOT_GROUP_NAME);
+    if (!robot) {
+      return;
+    }
+    liquidMeshesRef.current = attachLiquidBodies(robot, urdfSpec, liquids);
+    invalidate();
+
+    return () => {
+      disposeOverlayObjects(liquidMeshesRef.current);
+      liquidMeshesRef.current = [];
+    };
+  }, [invalidate, jointFrames, liquids, scene, urdfSpec]);
+
+  useEffect(() => {
+    const visible = renderOptions.showLiquids && !renderOptions.showCollisions;
+    for (const mesh of liquidMeshesRef.current) {
+      mesh.visible = visible;
+    }
+    invalidate();
+  }, [invalidate, jointFrames, liquids, renderOptions.showCollisions, renderOptions.showLiquids]);
+
+  // A simulation playback poses links, deformable meshes and liquids from its recorded tracks;
+  // ending it (or rebuilding the model) restores the rest pose. Declared after the liquid
+  // attachment and visibility effects so the rest liquid it hides stays hidden.
+  useEffect(() => {
+    if (!simulationPlayback || !urdfSpec || !jointFrames || !scene) {
+      return;
+    }
+    const robot = scene.getObjectByName(ROBOT_GROUP_NAME);
+    const root = robot?.children.find((child) => child.name.startsWith('robot:'));
+    if (!root) {
+      return;
+    }
+    const { data, clock } = simulationPlayback;
+    const binding = createPlaybackBinding(root, urdfSpec, data, liquids);
+    if (binding.unmatchedVertices > 0) {
+      console.warn(`Simulation playback: ${binding.unmatchedVertices} render vertices kept their rest place.`);
+    }
+    binding.apply(clock.time);
+    // Frame the whole run (a drop leaves the rest view); the view comes back on close.
+    const savedView =
+      camera && controls ? { position: camera.position.clone(), target: controls.target.clone() } : null;
+    if (camera && controls) {
+      fitCameraToBox(camera, controls, binding.motionBounds);
+    }
+    invalidate();
+    const unsubscribe = clock.subscribe((time) => {
+      binding.apply(time);
+      invalidate();
+    });
+    return () => {
+      unsubscribe();
+      binding.dispose();
+      if (camera && controls && savedView) {
+        camera.position.copy(savedView.position);
+        controls.target.copy(savedView.target);
+        controls.update();
+        updateCameraClipping(camera, scene.getObjectByName(ROBOT_GROUP_NAME) ?? scene);
+      }
+      invalidate();
+    };
+  }, [camera, controls, invalidate, jointFrames, liquids, scene, simulationPlayback, urdfSpec]);
+
+  useEffect(() => {
     floatingOverlayRef.current?.dispose();
     floatingOverlayRef.current = null;
 
@@ -1323,6 +1445,8 @@ export function SceneCanvas({
     renderOptions.showGrid,
     renderOptions.showFloatingBodies,
     renderOptions.showJointOverlay,
+    renderOptions.showLiquids,
+    renderOptions.authoredTransparency,
     renderOptions.showSegmentColors,
     sceneReady,
     selectedPartSelection,

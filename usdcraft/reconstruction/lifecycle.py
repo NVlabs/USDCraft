@@ -50,7 +50,22 @@ def author_runtime_metadata(
     axial_payloads: list[dict[str, Any]],
 ) -> dict[str, Any]:
     policy = preflight.request.harness_policy
+    photo_fit: dict[str, Any] = {}
+    if workspace.photo_evidence_dir is not None:
+        from usdcraft.reconstruction.photo_evidence import photo_fit_summary
+
+        # The final candidate drawn through the registered camera, beside the source baseline.
+        # A diagnostic only: a failed comparison is recorded, never a promotion blocker.
+        try:
+            photo_fit["photo_fit"] = photo_fit_summary(
+                workspace.photo_evidence_dir,
+                workspace.build_dir,
+                out_dir=workspace.root / "photo_fit",
+            )
+        except Exception as exc:
+            photo_fit["photo_fit"] = {"error": f"{type(exc).__name__}: {exc}"}
     return {
+        **photo_fit,
         "stage_timings": timer.report(),
         # The Provider harness records its enforced ``max_turns``; the Codex arm has no turn
         # budget and records none.

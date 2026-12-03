@@ -32,6 +32,7 @@ from usdcraft.pipeline.batch import (
     ProviderBatchResult,
     ProviderBatchRowResult,
     iter_batch_csv,
+    optional_boolean,
     optional_text,
     reject_unknown_columns,
     resolve_csv_relative_path,
@@ -53,6 +54,7 @@ RECONSTRUCTION_CSV_COLUMNS = (
     "image_path",
     "prompt",
     "guidance",
+    "photo_evidence",
     "label",
     "mesh_cleanup",
     "image_observation",
@@ -84,6 +86,8 @@ class ReconstructionBatchRow:
     api_style: str | None = None
     # Optional Subject-Isolation Agent (both arms); empty or omitted keeps the retain-all default.
     mesh_cleanup: bool = False
+    # Optional registered photo package (both arms); relative paths resolve from the CSV directory.
+    photo_evidence: Path | None = None
 
 
 def load_reconstruction_batch(csv_path: Path) -> tuple[ReconstructionBatchRow, ...]:
@@ -108,12 +112,7 @@ def load_reconstruction_batch(csv_path: Path) -> tuple[ReconstructionBatchRow, .
         reject_unknown_columns(location, raw_row, allowed_columns=RECONSTRUCTION_CSV_COLUMNS)
 
         def boolean(name: str, default: bool) -> bool:
-            value = optional_text(raw_row.get(name))
-            if value is None:
-                return default
-            if value.lower() not in {"true", "false", "1", "0"}:
-                raise ValueError(f"Provider batch {location}: {name} must be true/false or 1/0.")
-            return value.lower() in {"true", "1"}
+            return optional_boolean(location, raw_row, name, default)
 
         runtime_override = row_runtime_override(location, raw_row)
         try:
@@ -123,7 +122,7 @@ def load_reconstruction_batch(csv_path: Path) -> tuple[ReconstructionBatchRow, .
         except ValueError as exc:
             raise ValueError(f"Provider batch {location}: max_turns must be an integer.") from exc
         options: dict[str, Any] = {
-            "image_observation": boolean("image_observation", True),
+            "image_observation": boolean("image_observation", False),
             "max_turns": max_turns,
         }
         try:
@@ -156,6 +155,11 @@ def load_reconstruction_batch(csv_path: Path) -> tuple[ReconstructionBatchRow, .
                 reasoning=runtime_override.reasoning,
                 api_style=runtime_override.api_style,
                 mesh_cleanup=boolean("mesh_cleanup", False),
+                photo_evidence=(
+                    resolve_csv_relative_path(photo_value, csv_dir=resolved_csv.parent)
+                    if (photo_value := optional_text(raw_row.get("photo_evidence"))) is not None
+                    else None
+                ),
             )
         )
     return tuple(rows)
@@ -214,6 +218,8 @@ def execute_reconstruction_batch(
             mesh_cleanup=row.mesh_cleanup,
             batch_context=batch_context,
         )
+        if row.photo_evidence is not None:
+            arguments["photo_evidence"] = row.photo_evidence
         if row.api_style is not None or api_style != "responses":
             arguments["api_style"] = row.api_style or api_style
         if run_timeout_seconds is not None:

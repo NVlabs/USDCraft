@@ -12,7 +12,8 @@ filenames are topics, not Python submodule names.
 
 Use metres, kilograms and radians. `Origin.rpy` is roll, pitch, yaw with
 `R = Rz(yaw) @ Ry(pitch) @ Rx(roll)`. Give a standalone asset an explicit
-`base_mode=BaseMode.FLOATING`; scene fixation and gravity belong to its consumer.
+`base_mode=BaseMode.FLOATING`; scene fixation and gravity belong to its consumer (an object
+installed hanging declares its rod or hook with `model.mount`).
 
 ## Minimal executable model
 
@@ -74,6 +75,8 @@ Choose the construction from the needed operation, then read that reference's ex
 | Rounded profiles and built-in procedural mesh constructors | `base/40_mesh_geometry.md` — `RoundedBoxGeometry`, `mesh_from_geometry` |
 | Deliberately varying cross-sections | `base/46_section_lofts.md` |
 | Sculpted organic surfaces or mesh smoothing | `base/50_organic_surfaces.md` |
+| Parts that flow into each other with smooth blends (SDF) | `base/53_sdf_organic_blending.md` |
+| Shoes, caps, bags and other sewn soft goods; traced outlines, warps, panels on a surface | `base/56_soft_goods.md` |
 | Printed text, labels and surface graphics | `base/54_decals_and_labels.md` — `TextureCanvas`, `Part.decal` |
 
 Round a solid with fillets when that describes the shape; use lofts or smoothing when changing
@@ -83,10 +86,13 @@ sections or organic curvature require them. Build a simple version before survey
 
 Use one rooted tree: every non-root Part has exactly one parent relation. Keep rigid details in
 one Part; separate constrained moving bodies use joints. A freely separable/contact-supported
-object uses its own rigid Part and a `FLOATING` placement edge, not a fixed weld. Use
+object uses its own Part (rigid, or a dynamic surface or volume for a soft piece such as the
+second sock of a pair) and a `FLOATING` placement edge, not a fixed weld. Use
 `model.meta["mode"]="articulated"` for constrained motion, `"static"` otherwise; a static object
-can still have a floating root and FLOATING placement edges. Closed loops and multiple parents
-are unsupported.
+can still have a floating root and FLOATING placement edges. A closed rigid mechanism (a linkage,
+a scissor frame, a strut holding a lid) keeps its joints in the tree and closes each loop with
+`model.close_loop` (`30_articulated_object.md`); a closed rod (`add_rod` ending in its own start
+Part) builds its closing joint itself.
 
 Common construction signatures (all symbols are public imports from `sdk`):
 
@@ -100,6 +106,8 @@ model.articulation(name, articulation_type, parent, child, *, origin=None, axis=
                    newton_joint_solver_tuning=None, passive_spring=None,
                    physx_joint_resistance=None, physx_armature=None, drive=None,
                    mimic=None, meta=None) -> Articulation
+model.close_loop(name, articulation_type, parent, child, *, origin=None,
+                 axis=None) -> Articulation
 ```
 
 Parent/child accept registered Part objects or names. `origin` locates the joint in the parent
@@ -114,7 +122,7 @@ within a Part, independently of the joint origin. Check opening direction with a
 | CONTINUOUS | Unlimited rotation: axis, effort/velocity; no position bounds |
 | PRISMATIC | Bounded slide: axis, effort/velocity, finite lower/upper containing zero |
 | FIXED | Permanent attachment; no scalar motion properties |
-| FLOATING | Unconstrained placement; an Origin pose; no scalar axis/limits |
+| FLOATING | Unconstrained placement of a separate rigid or dynamic body; an Origin pose; no scalar axis/limits |
 | SPHERICAL | Nonzero axis and cone_deg in (0, 180]; swing cone with free twist |
 
 This fragment joins existing body/door Parts using modeled `hinge_xyz` and `door_handle_radius`.
@@ -137,8 +145,10 @@ model.articulation(
 )
 ```
 
-Non-rigid `FLEXIBLE_1D`, `SURFACE_DEFORMABLE` and `VOLUME_DEFORMABLE` Parts describe static rest
-shapes: omit inertial/rigid_body; all incident relations are FIXED. Keep rigid fittings separate.
+Non-rigid `FLEXIBLE_1D`, `SURFACE_DEFORMABLE` and `VOLUME_DEFORMABLE` Parts without dynamic
+properties are static rest shapes welded to their FIXED parent: they collide and move with it, so
+give them inertial and rigid_body like a rigid Part; all incident relations are FIXED. Keep rigid
+fittings separate.
 Read the task's mechanical policy for flexible-member scope and joint-physics requirements.
 
 ## Type essentials
@@ -173,8 +183,8 @@ Visuals accept Material objects or names. RGB is sRGB [0,1], alpha linear opacit
 color, not both. Metallic/roughness are [0,1]. Glass uses transmission [0,1], ior >=1, usually
 alpha=1. Separate visuals for distinct mesh-region materials. Texture rules: `20_core_types.md`.
 
-Author visuals; collision geometry is derived. Keep physical surfaces collidable; decals may opt
-out. convexDecomposition is the mesh default; convexHull is for intended convex components.
+Author visuals; collision geometry is derived. Keep physical surfaces collidable; decals and
+appearance-only surface relief (crumbs, sprinkles, grit) opt out with collidable=False. convexDecomposition is the mesh default; convexHull is for intended convex components.
 Mesh is immutable (use dataclasses.replace); MeshGeometry is editable before materialization.
 
 ## Focused tests
@@ -226,7 +236,9 @@ classifications, exact probes, spherical/FLOATING poses or other assertions, rea
 ## Further references
 
 Use the task inventory's exact paths and search-returned examples. Full types/materials/backends:
-`20_core_types.md`; assembly/mount/mimic helpers: `30_articulated_object.md`; assertions/diagnostics:
+`20_core_types.md`; dynamic rods, surfaces, volumes and deformable attachments: one document each,
+`21_dynamic_rods.md` to `24_deformable_attachments.md`; assembly/mount/mimic/loop helpers:
+`30_articulated_object.md`; assertions/diagnostics:
 `80_testing.md`; managed assets: `40_assets.md`; mounting: `50_placement.md`; probes:
 `70_probe_tooling.md`. Focused base/ and cadquery/ pages provide geometry families; prefer a fitting
 family constructor before low-level meshes. Product evidence and observations are defined by the task.

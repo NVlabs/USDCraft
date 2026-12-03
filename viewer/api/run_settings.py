@@ -50,7 +50,8 @@ def provider_api_style(
     """The Provider wire protocol; ``None`` for the Codex arm, which has no API style.
 
     The Provider runtime report carries ``api_style`` only when it differs from the default
-    ``responses``; the runtime source (``nvidia-chat-completions-api``) names it as well.
+    ``responses``; the runtime source (``openai-chat-completions-api`` or
+    ``nvidia-chat-completions-api``) names it as well.
     """
 
     if agent_harness != "provider":

@@ -40,11 +40,11 @@ from usdcraft.values import normalize_reasoning_level
 # The OpenAI API is the default endpoint: `OPENAI_API_KEY` in `.env` selects it, and it is also
 # the identity used when no key is configured at all.
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
-DEFAULT_OPENAI_MODEL = "gpt-6-astra"
+DEFAULT_OPENAI_MODEL = "gpt-6.2-astra"
 # Alternative endpoint: `NVIDIA_API_KEY` alone (no `OPENAI_API_KEY`) selects the NVIDIA inference
 # API through the same Responses client.
 DEFAULT_NVIDIA_BASE_URL = "https://inference-api.nvidia.com/v1"
-DEFAULT_NVIDIA_MODEL = "azure/openai/gpt-6-astra"
+DEFAULT_NVIDIA_MODEL = "openai/openai/gpt-6.2-astra"
 DEFAULT_NVIDIA_REASONING_EFFORT = "low"
 # Per-HTTP-attempt deadline. It is a transport hang guard, not a run clock: a timed-out attempt is
 # retried from scratch (same request, up to `max_retries` more attempts) and the run fails only
@@ -83,7 +83,7 @@ _REQUEST_ERROR_CATEGORIES = frozenset(
 
 
 class NvidiaProviderError(RuntimeError):
-    """Base error for the NVIDIA-only Generation transport."""
+    """Base error for the Provider Responses transport (OpenAI API or NVIDIA inference API)."""
 
 
 class NvidiaRequestError(NvidiaProviderError):
@@ -99,7 +99,7 @@ class NvidiaRequestError(NvidiaProviderError):
         max_request_bytes: int | None = None,
     ) -> None:
         if error_category not in _REQUEST_ERROR_CATEGORIES:
-            raise ValueError(f"Unsupported NVIDIA request error category: {error_category!r}.")
+            raise ValueError(f"Unsupported Provider request error category: {error_category!r}.")
         if http_status is not None and not 100 <= http_status <= 599:
             raise ValueError("Provider HTTP status metadata must be between 100 and 599.")
         for label, value in (
@@ -109,7 +109,7 @@ class NvidiaRequestError(NvidiaProviderError):
             if value is not None and (
                 isinstance(value, bool) or not isinstance(value, int) or value < 0
             ):
-                raise ValueError(f"NVIDIA {label} metadata must be a non-negative integer.")
+                raise ValueError(f"Provider {label} metadata must be a non-negative integer.")
         super().__init__(message)
         self.error_category = error_category
         self.http_status = http_status
@@ -139,7 +139,7 @@ class NvidiaRequestError(NvidiaProviderError):
 
 
 class NvidiaProtocolError(NvidiaProviderError):
-    """The NVIDIA endpoint returned a malformed Responses payload."""
+    """The Provider endpoint returned a malformed Responses payload."""
 
 
 class _NvidiaTransportCancelled(Exception):
@@ -161,7 +161,7 @@ class NvidiaRuntimeIdentity:
         normalized_model = str(self.model or "").strip()
         normalized_effort = normalize_reasoning_level(str(self.reasoning_effort or ""))
         if not normalized_model:
-            raise ValueError("NVIDIA model is required.")
+            raise ValueError("Provider model is required.")
         object.__setattr__(self, "model", normalized_model)
         object.__setattr__(self, "reasoning_effort", normalized_effort)
 
@@ -220,7 +220,7 @@ def resolve_nvidia_runtime_identity(
 
 @dataclass(slots=True, frozen=True)
 class NvidiaProviderConfig:
-    """Explicit NVIDIA Responses configuration with a non-printable API key."""
+    """Explicit Provider Responses configuration with a non-printable API key."""
 
     api_key: str = field(repr=False)
     model: str = DEFAULT_OPENAI_MODEL
@@ -241,33 +241,33 @@ class NvidiaProviderConfig:
         if self.endpoint not in PROVIDER_ENDPOINTS:
             raise ValueError("Provider endpoint must be nvidia or openai.")
         if self.api_style not in {"responses", "chat-completions"}:
-            raise ValueError("NVIDIA api_style must be responses or chat-completions.")
+            raise ValueError("Provider api_style must be responses or chat-completions.")
         normalized_key = str(self.api_key or "").strip()
         normalized_model = str(self.model or "").strip()
         normalized_effort = normalize_reasoning_level(str(self.reasoning_effort or ""))
         normalized_base_url = str(self.base_url or "").strip().rstrip("/")
         if not normalized_key:
-            raise ValueError("NVIDIA API key is required.")
+            raise ValueError("Provider API key is required.")
         if not normalized_model:
-            raise ValueError("NVIDIA model is required.")
+            raise ValueError("Provider model is required.")
         if not normalized_effort:
-            raise ValueError("NVIDIA reasoning effort is required.")
+            raise ValueError("Provider reasoning effort is required.")
         if not normalized_base_url.startswith(("https://", "http://")):
-            raise ValueError("NVIDIA base URL must use HTTP or HTTPS.")
+            raise ValueError("Provider base URL must use HTTP or HTTPS.")
         if self.timeout_seconds is not None and (
             not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0
         ):
-            raise ValueError("NVIDIA request timeout must be finite and positive when set.")
+            raise ValueError("Provider request timeout must be finite and positive when set.")
         if isinstance(self.max_request_bytes, bool) or not isinstance(self.max_request_bytes, int):
-            raise ValueError("NVIDIA max_request_bytes must be a positive integer.")
+            raise ValueError("Provider max_request_bytes must be a positive integer.")
         if self.max_request_bytes <= 0:
-            raise ValueError("NVIDIA max_request_bytes must be a positive integer.")
+            raise ValueError("Provider max_request_bytes must be a positive integer.")
         if self.max_retries < 0:
-            raise ValueError("NVIDIA max_retries must be non-negative.")
+            raise ValueError("Provider max_retries must be non-negative.")
         if not math.isfinite(self.retry_base_seconds) or self.retry_base_seconds < 0:
-            raise ValueError("NVIDIA retry_base_seconds must be finite and non-negative.")
+            raise ValueError("Provider retry_base_seconds must be finite and non-negative.")
         if not math.isfinite(self.max_retry_delay_seconds) or self.max_retry_delay_seconds < 0:
-            raise ValueError("NVIDIA max_retry_delay_seconds must be finite and non-negative.")
+            raise ValueError("Provider max_retry_delay_seconds must be finite and non-negative.")
         object.__setattr__(self, "api_key", normalized_key)
         object.__setattr__(self, "model", normalized_model)
         object.__setattr__(self, "reasoning_effort", normalized_effort)
@@ -305,7 +305,7 @@ class NvidiaProviderConfig:
         if not resolved_key:
             raise ValueError(
                 "No API key found in the explicit override or repository .env. "
-                "Set OPENAI_API_KEY (OpenAI API) or NVIDIA_API_KEY (NVIDIA inference API)."
+                "Set OPENAI_API_KEY in .env (copy .env.example)."
             )
         if openai:
             default_base_url = values.get("OPENAI_BASE_URL") or DEFAULT_OPENAI_BASE_URL
@@ -440,7 +440,7 @@ class NvidiaResponse:
 
 
 class NvidiaResponsesClient:
-    """Small synchronous client for NVIDIA's OpenAI-compatible Responses endpoint.
+    """Small synchronous client for an OpenAI-compatible Responses endpoint.
 
     Conversation state intentionally does not live here or at the provider. The harness passes the
     complete canonical Responses ``input`` history on every call, which keeps memory deterministic
@@ -481,7 +481,7 @@ class NvidiaResponsesClient:
             "model": self.config.model,
             "input": list(input_items),
             "tools": list(tools),
-            "parallel_tool_calls": False,
+            "parallel_tool_calls": True,
             "reasoning": {
                 "effort": self.config.reasoning_effort,
                 "summary": "auto",
@@ -502,7 +502,7 @@ class NvidiaResponsesClient:
         self._raise_if_cancelled(request_bytes=len(encoded))
         if len(encoded) > self.config.max_request_bytes:
             raise NvidiaRequestError(
-                "NVIDIA Responses request exceeds the configured serialized request size limit "
+                "Provider Responses request exceeds the configured serialized request size limit "
                 f"({len(encoded)} bytes > {self.config.max_request_bytes} bytes).",
                 error_category="request_size_limit",
                 request_bytes=len(encoded),
@@ -566,10 +566,10 @@ class NvidiaResponsesClient:
         if last_transport_error is not None:
             error_name = type(last_transport_error).__name__
             raise NvidiaRequestError(
-                f"NVIDIA Responses request failed after retries ({error_name}).",
+                f"Provider Responses request failed after retries ({error_name}).",
                 error_category=_transport_error_category(last_transport_error),
             ) from last_transport_error
-        raise NvidiaRequestError("NVIDIA Responses request failed after retries.")
+        raise NvidiaRequestError("Provider Responses request failed after retries.")
 
     def _raise_if_cancelled(self, *, request_bytes: int) -> None:
         if self._cancellation_event is not None and self._cancellation_event.is_set():
@@ -577,7 +577,7 @@ class NvidiaResponsesClient:
 
     def _cancelled_error(self, *, request_bytes: int) -> NvidiaRequestError:
         return NvidiaRequestError(
-            "NVIDIA Responses request was cancelled by the local Batch coordinator.",
+            "Provider Responses request was cancelled by the local Batch coordinator.",
             error_category="request_cancelled",
             request_bytes=request_bytes,
             max_request_bytes=self.config.max_request_bytes,
@@ -594,9 +594,9 @@ class NvidiaResponsesClient:
         try:
             payload = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise NvidiaProtocolError("NVIDIA Responses endpoint returned invalid JSON.") from exc
+            raise NvidiaProtocolError("Provider Responses endpoint returned invalid JSON.") from exc
         if not isinstance(payload, dict):
-            raise NvidiaProtocolError("NVIDIA Responses payload must be a JSON object.")
+            raise NvidiaProtocolError("Provider Responses payload must be a JSON object.")
         if self.config.api_style == "chat-completions":
             from usdcraft.pipeline.provider.chat import chat_response
 
@@ -606,12 +606,12 @@ class NvidiaResponsesClient:
                 raise NvidiaProtocolError("Malformed Chat Completions response.") from exc
         raw_output = payload.get("output")
         if not isinstance(raw_output, list):
-            raise NvidiaProtocolError("NVIDIA Responses payload is missing an output list.")
+            raise NvidiaProtocolError("Provider Responses payload is missing an output list.")
         output: list[dict[str, Any]] = []
         for index, item in enumerate(raw_output):
             if not isinstance(item, dict):
                 raise NvidiaProtocolError(
-                    f"NVIDIA Responses output item {index} must be a JSON object."
+                    f"Provider Responses output item {index} must be a JSON object."
                 )
             output.append(item)
         usage = decode_usage(payload.get("usage"))
@@ -640,14 +640,14 @@ class NvidiaResponsesClient:
         # out of exceptions because harness failures are retained as local diagnostics.
         status_code = response.status_code
         if status_code == 413:
-            message = "NVIDIA Responses request returned HTTP 413 (request too large)."
+            message = "Provider Responses request returned HTTP 413 (request too large)."
         elif status_code == 400:
             message = (
-                "NVIDIA Responses request returned HTTP 400 (bad request; verify the model, "
+                "Provider Responses request returned HTTP 400 (bad request; verify the model, "
                 "reasoning effort, and serialized input size)."
             )
         else:
-            message = f"NVIDIA Responses request returned HTTP {status_code}."
+            message = f"Provider Responses request returned HTTP {status_code}."
         return NvidiaRequestError(
             message,
             error_category=_http_error_category(status_code),

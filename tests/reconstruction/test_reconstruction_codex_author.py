@@ -579,13 +579,6 @@ def test_codex_task_is_the_provider_doctrine_in_shell_wording(tmp_path: Path) ->
         shell,
         paths={str(workspace.root): "<workspace>", str(preflight.request.repo_root): "<repo>"},
     )
-    assert "Python/OpenUSD" in shell and "inputs/source_mesh.usdc" in shell
-    assert "recon-measure-mesh" in shell and "recon-render" in shell
-    assert "recon-check-axial" in shell and "recon-measure-face" in shell
-    assert "schema-conforming complete or blocked" in shell
-    assert "prior cases, Viewer state" in shell
-    assert "not required" in shell and "routing map" in shell
-    assert "PRELOADED SDK REFERENCES" in shell
     for provider_only in ("apply_patch", "read_file", "finish_reconstruction"):
         assert provider_only not in shell
     with pytest.raises(ValueError, match="per-face measurement command"):
@@ -720,6 +713,15 @@ def test_blocked_author_retains_the_workspace_for_diagnosis(
         )
     assert caught.value.workspace_dir == run.author_workspace_base
     assert (run.author_workspace_base / "TASK.md").is_file()
+    note_path = caught.value.refusal_path
+    assert note_path is not None and note_path.parent.name == "reconstruction"
+    note = json.loads(note_path.read_text(encoding="utf-8"))
+    assert (note["arm"], note["run_id"], note["blocked_reason"]) == (
+        "codex",
+        "recon_blocked",
+        "evidence conflict",
+    )
+    assert note["request"]["semantic_image_path"] == str(preflight.request.semantic_image_path)
 
 
 def test_formal_cli_preflight_is_compact_and_zero_write(
@@ -886,6 +888,10 @@ def test_execute_reconstruction_runs_the_provider_chain_once_and_promotes_one_re
         "usdcraft.reconstruction.command.execute_reconstruction_author", fake_author
     )
     monkeypatch.setattr("usdcraft.reconstruction.command.persist_reconstruction", fake_persist)
+    monkeypatch.setattr(
+        "usdcraft.reconstruction.command.annotate_promoted_record",
+        lambda repo_root, record_id: calls.update(annotated=(repo_root, record_id)) or [],
+    )
 
     result = execute_reconstruction(
         preflight=preflight,
@@ -917,6 +923,8 @@ def test_execute_reconstruction_runs_the_provider_chain_once_and_promotes_one_re
         == repo / "data" / "records" / "rec_codex" / "revisions" / ("rev_000001") / "model.py"
     )
     assert result.warnings == ("author warning",)
+    # Promotion writes the record's training annotations, as Generation does.
+    assert calls["annotated"] == (persist_call["repo_root"], "rec_codex")
     assert result.workspace_dir == (observed["authors"] if keep_workspace else None)
     assert observed["run"].exists() is keep_workspace
     assert observed["authors"].exists() is keep_workspace
@@ -1105,9 +1113,7 @@ def test_author_embeds_external_image_observation_inventory(
     assert result.runtime_report["image_observation"] == "external_inventory"
     assert result.runtime_report["axial_diagnostic"] is None
     task = (result.author_workspace.root / "TASK.md").read_text(encoding="utf-8")
-    assert "INDEPENDENT IMAGE OBSERVATION" in task
     assert "- drawer_front: count=1, movable, major_part, visible" in task
-    assert "rename, merge, split, add or discard" in task
     assert "`inputs/axial_brief.txt`" in task
 
 

@@ -1,18 +1,18 @@
 {
   "provider_tools:image_observation=0": {
-    "prompt": "6b37a33a6c3f007867d5aa231ab495d5275917cb96650abd9ae8faa54313a618",
-    "tools": "5a5e8a8eeac5debe2cb976404881f22ceae15b9e7a3cd927c968599a15023fb3"
+    "prompt": "606e6c278cedbd935cbcc07aa0952199a86e151f9c0b7e8705ced4fcc4f3e25d",
+    "tools": "3e58e567f05f0ba0f539d303fdf73f2b28b33530eed1283ba90887aa043c0a02"
   },
   "provider_tools:image_observation=1": {
-    "prompt": "4078cee7974f0e72541619f0592eb8aab550d72c850b1aea39bf31f36fb3ae68",
-    "tools": "5a5e8a8eeac5debe2cb976404881f22ceae15b9e7a3cd927c968599a15023fb3"
+    "prompt": "3571e79486482d14178b50cd4ca90a4076cdbfd3a001d34d53d9d0e30cc8d129",
+    "tools": "3e58e567f05f0ba0f539d303fdf73f2b28b33530eed1283ba90887aa043c0a02"
   },
   "shell:image_observation=0": {
-    "prompt": "63b673dedecba6a7cc81058cfe23d02cd4bdce4a8951a0f0332e9ebfa35d82d7",
-    "tools": "5a5e8a8eeac5debe2cb976404881f22ceae15b9e7a3cd927c968599a15023fb3"
+    "prompt": "3693de3ba00fa24f5db09bcfd1d792a3a0c92c7153d6014ec063475d2cb7f536",
+    "tools": "3e58e567f05f0ba0f539d303fdf73f2b28b33530eed1283ba90887aa043c0a02"
   },
   "shell:image_observation=1": {
-    "prompt": "f7b347e3a99c6e5813d0af2e187d11395d1f868cc7a700bb97be2d6e434c5894",
-    "tools": "5a5e8a8eeac5debe2cb976404881f22ceae15b9e7a3cd927c968599a15023fb3"
+    "prompt": "6f21046268eadf11c38ea5fe9c1afae6cd40ba054026d3b32b7241faa5acebce",
+    "tools": "3e58e567f05f0ba0f539d303fdf73f2b28b33530eed1283ba90887aa043c0a02"
   }
 }

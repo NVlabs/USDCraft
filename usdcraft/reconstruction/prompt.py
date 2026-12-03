@@ -26,6 +26,7 @@ from usdcraft.pipeline.sdk_context import render_preloaded_sdk_docs
 from usdcraft.pipeline.sdk_context import (
     render_sdk_document_inventory as _render_sdk_document_inventory,
 )
+from usdcraft.reconstruction.default_prompt import resolve_reconstruction_prompt
 from usdcraft.reconstruction.workspace import ReconstructionAuthorWorkspace
 
 RUN_INPUTS_HEADER = "\nRUN INPUTS\n"
@@ -54,7 +55,7 @@ class ArmWording:
     """The words that differ between the two execution arms of one shared task.
 
     The doctrine, evidence, design order, observation readings and repair loop are identical for
-    the Codex Author (shell commands, schema-conforming final response) and the NVIDIA Provider
+    the Codex Author (shell commands, schema-conforming final response) and the Provider
     Author (bounded function tools, ``finish_reconstruction``); only how the per-face measurement
     and tools are reached is named differently.
     """
@@ -98,6 +99,10 @@ def _build_free_author_prompt(
 ) -> str:
     """One Author owns evidence interpretation, geometry and visual repair in both arms."""
     access_lines = []
+    photo = workspace.photo_evidence_dir is not None
+    outlined = workspace.semantic_target_outlined
+    detail = workspace.photo_detail_image_path
+    baseline_image = 3 if detail is not None else 2
     if arm.provider_tools:
         access_lines.append(
             "Read exact SDK references with read_file, search_docs and find_examples. "
@@ -122,8 +127,18 @@ def _build_free_author_prompt(
         access_lines.append(
             "measure_face queries automatic AXIAL detections on a face, optionally within z_band. It is not an independent remeasurement."
         )
-        validation = f"Use validate_model for a complete candidate checkpoint: it runs {check_text}, {compile_text}, {axial_text} and candidate rendering in one call. Use individual tools for a specific failure, local comparison or additional view instead of repeating the whole checkpoint. A source-changing write_model or apply_patch invalidates the current compiled revision; compile_model or validate_model must succeed before check_axial, compare_part, render_candidate. ok reports check/compile success; diagnostics_complete reports diagnostic execution, not shape quality. validation_state identifies the revision covered by each operation. Inspect the returned results and images before choosing a repair."
+        if photo:
+            access_lines.append(
+                "compare_photo requires a successful compile for the current model revision. It draws the candidate through the registered camera, compares it with the object mask and returns IoU beside the source baseline, per-part outline offsets in mm, the largest disagreement regions and an overlay image. The candidate checkpoint includes it."
+            )
+        validation = f"Make each substantive edit with validate: true on write_model or apply_patch: that one call commits the edit and runs the complete candidate checkpoint on the new revision ({check_text}, {compile_text}, {axial_text} and candidate rendering), returned under validation with its image attached. A failed edit or a Python syntax error skips the checkpoint (validation.ran is false). Call validate_model to rerun the checkpoint without an edit. Use individual tools for a specific failure, local comparison or additional view instead of repeating the whole checkpoint. A source-changing write_model or apply_patch invalidates the current compiled revision; a successful compile (compile_model or the checkpoint) must follow it before check_axial, compare_part, render_candidate. On an edit, ok reports that the edit was committed; in a checkpoint, ok reports check/compile success and diagnostics_complete reports diagnostic execution, not shape quality. validation_state identifies the revision covered by each operation. A result too large for the conversation arrives reduced: result_reduced lists failures and warnings first, long lists and strings keep their head and tail, and read_file on its detail_path returns the complete result. Inspect the returned results and images before choosing a repair."
+        if photo:
+            validation = validation.replace(
+                "check_axial, compare_part, render_candidate.",
+                "check_axial, compare_part, compare_photo, render_candidate.",
+            )
         finish = "Call finish_reconstruction with complete or blocked and your summary. State which final-revision inspections you performed and any missing or stale diagnostics shown by validation_state."
+        photo_tool = "compare_photo"
     else:
         tokens = shlex.split(arm.measure_command)
         prefix = (
@@ -156,6 +171,11 @@ def _build_free_author_prompt(
         access_lines.append(
             f"`{arm.measure_command} --face=<face>` queries automatic AXIAL feature detections."
         )
+        photo_tool = f"`{command('recon-compare-photo')}`"
+        if photo:
+            access_lines.append(
+                f"`{command('recon-compare-photo')} inputs/photo_evidence build --output author_feedback/photo_001` draws your compiled candidate through the registered camera and compares it with the object mask: IoU beside the source baseline, per-part outline offsets in mm, the largest disagreement regions and an overlay image. Run it after substantive changes, with a new output directory per query."
+            )
         validation = f"Run `{check_text} && {compile_text} && {axial_text}` after substantive changes, batching the ordered validation steps in one shell call. Repair code/export failures and repeat. AXIAL findings are advisory."
         finish = "Return the schema-conforming complete or blocked response and your summary."
     image_delivery = (
@@ -177,6 +197,72 @@ combine them with the image and normal use, and mark unresolved identities or mo
 """
     design = "FREE DESIGN ORDER\nRead the semantic image for object identity, shape character, visible parts, pose and normal function. Choose your construction and diagnostic order around that interpretation, obtaining reliable source measurements for its dimensions. Build a coarse executable candidate early, then use focused evidence and SDK queries to resolve consequential uncertainty."
     source_declaration = "- inputs/source_mesh.usdc: frozen normalized source, metres, Z-up, q=0."
+    same_kind_views = "the photo and its close-up" if detail is not None else "the photo"
+    photo_section = (
+        f"""REGISTERED PHOTO EVIDENCE
+This run includes a calibrated photo of the object, its object mask and the frozen source's pose
+in that camera, registered by the producer on the support plane. Drawn through that camera, the
+source silhouette differs from the photographed object only by shape. Attached image {baseline_image}
+(`inputs/photo_evidence/baseline.png`, numbers in `inputs/photo_evidence/baseline.json`) shows
+this comparison for the frozen source.
+- The photographed outline decides the dimensions the camera sees across its view: visible
+  outline dimensions and placement (for example a body's visible width and length, a cable's
+  route) and the number of visible parts. Where the source extends beyond or falls short of the
+  photographed outline by more than the boundary tolerance, that source dimension is a
+  single-view reconstruction error, not a reliable source dimension: build to the photographed
+  outline. Take these sizes from the millimetre offsets of {photo_tool}, which converts pixel
+  offsets with the candidate's depth, not from pixel counts.
+- The source is a single-view reconstruction: its depth along the camera's line of sight, its
+  thickness and the sides the camera did not see are estimates, not reliable source dimensions.
+  Where the photo does not show a dimension (the camera looks down on a height, or a side spans
+  only a few photo pixels), decide it in this order: a shape or proportion stated in the request
+  or user guidance (a cube, a ball, a can, the same size as another object); then the visible
+  sides of same-kind objects in {same_kind_views}; then the source mesh. The source mesh decides
+  the underside and details the mask cannot resolve.
+- A source part absent from the photographed outline, and not under an occluder, is a
+  reconstruction artifact: do not build it. A visible part the source lacks is built to the
+  photographed outline.
+- Parts only a few photo pixels wide (thin cables, small edges) are located by the photo; take
+  their thickness from the source or normal use.
+The registration holds only in the frozen frame: change part sizes and positions within it to
+match the photo, and keep the whole object's position, heading and scale.
+
+"""
+        if photo
+        else ""
+    )
+    detail_declaration = (
+        f"- Attached image 2: `inputs/photo_evidence/{detail.name}`, a clean enlarged close-up of "
+        "the target and its neighbours from the same photo.\n"
+        if detail is not None
+        else ""
+    )
+    photo_declaration = (
+        f"{detail_declaration}- Attached image {baseline_image}: "
+        "`inputs/photo_evidence/baseline.png`, the frozen source drawn through the registered "
+        "camera against the photographed object.\n"
+        "- `inputs/photo_evidence/`: photo, object mask, occluder mask, `camera.json` (the "
+        "registered camera in the staged frame) and `baseline.json`.\n"
+        if photo
+        else ""
+    )
+    semantic_declaration = (
+        "the whole photographed scene; the target is the single object outlined in magenta"
+        if outlined
+        else "the target semantic image"
+    )
+    target_paragraph = (
+        "Attached image 1 is the whole photographed scene. The reconstruction target is the single\n"
+        "object outlined in magenta; other objects, the table and the background are context for\n"
+        "identity, scale and proportion only, so do not build them. The full frame provides scale\n"
+        "and proportion context from same-kind objects and the table; position words in the\n"
+        "request refer to it.\n"
+        if outlined
+        else ""
+    )
+    measured_numbers = (
+        "measurements and the photo comparison's millimetre offsets" if photo else "measurements"
+    )
     observation = (
         """INDEPENDENT IMAGE OBSERVATION
 The following image-only first reading is advisory, not a settled part list. Verify uncertain
@@ -200,7 +286,7 @@ visual inspection and repair. Work within this session; do not launch other agen
 Author must own the final model. The Host compiles, validates mechanically and persists it.
 
 EVIDENCE AND DECISIONS
-The request defines the target. Interpret the image and mesh together: the image establishes
+The request defines the target. {target_paragraph}Interpret the image and mesh together: the image establishes
 visible identity, shape character, required parts, appearance and use; the mesh supplies reliable
 observable geometry and metric support. AXIAL is a lossy source digest and diagnostic, not a
 construction blueprint or an independent semantic target.
@@ -208,8 +294,11 @@ Preserve reliable source dimensions. A measurement of a selected region is not p
 region is the entire semantic part. Automatic feature matching, inventory and slab grouping
 are fallible interpretations. Remeasure or inspect another view when they conflict with the
 object; you decide part identity, count, shape, attachment, pose and the final construction.
-Use the image for identity and qualitative shape checks, not numerical measurements from
-pixels or perspective ratios. Constrain unresolved metrics with measured hosts and normal use. Distinguish measured values from lower bounds and hypotheses. Missing surfaces
+Use the images for identity and qualitative shape checks. Take numbers from {measured_numbers},
+never from pixel counts or perspective ratios in an image. Take each material color from the image: read it where the
+object is lit, away from shadows, highlights and reflections, and keep the hue and saturation
+seen there. For dim or tinted lighting, scale all three channels together rather than choosing
+a purer color; a color word in the request names the hue family, not a saturated swatch. Constrain unresolved metrics with measured hosts and normal use. Distinguish measured values from lower bounds and hypotheses. Missing surfaces
 and empty query regions do not prove empty space. Infer hidden walls, cavities, joint limits and
 mechanisms needed for normal use; do not present them as observed. Preserve the declared scale
 and frame; do not change them merely to reduce a residual. Briefly document consequential
@@ -226,7 +315,7 @@ direction-sensitive parts or joint anchors, match an asymmetric visible feature 
 source region using available measurements and views. If correspondence remains ambiguous,
 state that uncertainty and keep the frozen frame instead of inventing a global reorientation.
 
-{design}
+{photo_section}{design}
 
 AUTHOR TOOLS
 {access}
@@ -314,8 +403,9 @@ Keep queries and repair bounded by the run budget and focus on consequential err
 Zero numbered discrepancies is not a shape-quality verdict. Resolve consequential local residuals
 before finishing: repair them, or explain a checked correspondence/occlusion limitation. Do not claim Isaac Sim runtime success without an actual runtime test.
 {finish} Summarize what you built, checks and visual inspections actually performed, important
-assumptions and remaining limitations. Block only for a concrete inability to produce a valid
-editable asset, not for an unresolved semantic disagreement or AXIAL residual.
+assumptions and remaining limitations, naming every behavior in `simulation_limitations`. Block
+only as the last outcome of the unsupported-behavior rule, when no valid editable asset remains,
+never for an unresolved semantic disagreement or AXIAL residual: those are diagnostics to explain.
 
 {render_mechanical_authoring_block(product="Reconstruction", intro=MECHANICAL_AUTHORING_INTRO, check_command=check_text)}
 
@@ -326,7 +416,7 @@ geometry families and APIs your model needs; the remaining inventory is a routin
 {_render_sdk_document_inventory(workspace.repo_root, mark_preloaded=True)}
 {RUN_INPUTS_HEADER}
 REQUEST
-{request_text or "Reconstruct the primary subject shown in the semantic image and source mesh."}
+{request_text or resolve_reconstruction_prompt(prompt=None, target_outlined=outlined)}
 
 USER-SUPPLIED GUIDANCE
 {user_guidance or "No supplemental user guidance."}
@@ -335,8 +425,8 @@ SCALE
 {scale_note or "Use the staged source metre scale; record uncertainty when scale is estimated."}
 
 DECLARED EVIDENCE AND IMAGE ORDER
-- Attached image 1: `inputs/{workspace.semantic_image_path.name}`, the target semantic image.
-
+- Attached image 1: `inputs/{workspace.semantic_image_path.name}`, {semantic_declaration}.
+{photo_declaration}
 {source_declaration}
 - `evidence_manifest.json`: input hashes and frame binding.
 - `inputs/axial_brief.txt`: compact automatic geometry digest; `inputs/axial.txt` feeds
@@ -367,7 +457,7 @@ def build_reconstruction_author_prompt(
     ``reference_access`` selects the arm: ``shell`` is the Codex Author, which runs the check,
     compile, AXIAL diagnostic and per-face measurement as shell commands (the four command
     arguments) and finishes with the schema-conforming final response; ``provider_tools`` is the
-    NVIDIA Provider Author with bounded function tools (the command arguments are then the tool
+    Provider Author with bounded function tools (the command arguments are then the tool
     names) and ``finish_reconstruction``. Evidence interpretation, optional observation advice and the in-session repair loop
     share one policy; direct measurement and rendering share one implementation.
     """

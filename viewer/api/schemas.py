@@ -24,7 +24,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from storage.artifact_contract import MaterializationDisplayStatus
+from storage.artifact_contract import (
+    SIMULATION_FIDELITY_FIELD,
+    SIMULATION_LIMITATIONS_FIELD,
+    MaterializationDisplayStatus,
+    simulation_fidelity_metadata,
+)
 from viewer.api.run_settings import (
     GuidanceStatus,
     MeshCleanupStatus,
@@ -38,17 +43,49 @@ from viewer.api.run_settings import (
 ListMaterializationStatus = MaterializationDisplayStatus | Literal["not_validated"]
 
 
+class SimulationStatusResponse(BaseModel):
+    # Whether this Viewer can start simulations (`--engine-python`, writable, a GPU); stored
+    # simulations play back either way.
+    enabled: bool = False
+    reason: str | None = None
+    engine_versions: dict[str, str] = Field(default_factory=dict)
+    gpu: str | None = None
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     repo_root: str | None = None
     # True when the Viewer was started with `--read-only`: rating and deletion routes answer 403
     # and the frontend hides their controls.
     read_only: bool = False
+    simulation: SimulationStatusResponse = Field(default_factory=SimulationStatusResponse)
 
 
 class MaterializationIssueResponse(BaseModel):
     path: str
     message: str
+
+
+class SimulationFidelityResponse(BaseModel):
+    """The Author's declared simulation fidelity (`model.meta`), read from ``record.json``."""
+
+    fidelity: str
+    limitations: list[str] = Field(default_factory=list)
+
+
+def simulation_fidelity_response(
+    *payloads: dict[str, Any] | None,
+) -> SimulationFidelityResponse | None:
+    """The first declared fidelity among ``payloads`` (normally the record metadata)."""
+
+    for payload in payloads:
+        declared = simulation_fidelity_metadata(payload)
+        if declared is not None:
+            return SimulationFidelityResponse(
+                fidelity=declared[SIMULATION_FIDELITY_FIELD],
+                limitations=declared[SIMULATION_LIMITATIONS_FIELD],
+            )
+    return None
 
 
 class RecordSummaryResponse(BaseModel):
@@ -88,6 +125,8 @@ class RecordSummaryResponse(BaseModel):
     # Batch membership when a batch command produced the record (None for single-item runs).
     batch_id: str | None = None
     batch_row_id: str | None = None
+    # The Author's declared simulation fidelity; None when the model declares none.
+    simulation_fidelity: SimulationFidelityResponse | None = None
 
 
 class WorkbenchEntryResponse(BaseModel):
@@ -143,6 +182,12 @@ class RecordInputImageResponse(BaseModel):
 
 class RecordRatingRequest(BaseModel):
     rating: int | None = Field(strict=True, ge=1, le=5)
+
+
+class SimulationStartRequest(BaseModel):
+    scenario: str = Field(min_length=1, max_length=32)
+    # pick only: "auto" or a part path below the default prim ("Links/<identifier>").
+    target: str | None = Field(default=None, max_length=200)
 
 
 class RecordDeleteRequest(BaseModel):
@@ -279,6 +324,8 @@ class ReconstructionRecordSummaryResponse(BaseModel):
     has_provenance: bool = False
     has_cost: bool = False
     has_traces: bool = False
+    # The Author's declared simulation fidelity; None when the model declares none.
+    simulation_fidelity: SimulationFidelityResponse | None = None
 
 
 class ReconstructionRecordEvidenceResponse(BaseModel):
@@ -318,3 +365,91 @@ class ReconstructionRecordDetailResponse(BaseModel):
     guidance: str | None = None
     provenance: dict[str, Any] | None = None
     compile_report: dict[str, Any] | None = None
+
+
+class InteractionAnnotationsResponse(BaseModel):
+    """Derived training interactions of one record; ``stale`` when the USD was rebuilt since."""
+
+    available: bool
+    command: str
+    stale: bool = False
+    issue: str | None = None
+    annotations: dict[str, Any] | None = None
+
+
+class PhysicsSoftPartResponse(BaseModel):
+    """One declared soft part; every quantity in SI units, ``None`` when not declared."""
+
+    name: str
+    kind: Literal["rod", "surface", "volume", "inflated"]
+    representation: str | None = None
+    prim: str | None = None
+    provenance: str | None = None
+    thickness_m: float | None = None
+    area_density_kg_m2: float | None = None
+    density_kg_m3: float | None = None
+    youngs_modulus_pa: float | None = None
+    poissons_ratio: float | None = None
+    mass_kg: float | None = None
+    inflation_fill: str | None = None
+    gauge_pressure_pa: float | None = None
+    radius_m: float | None = None
+    length_m: float | None = None
+    segment_count: int | None = None
+    linear_density_kg_m: float | None = None
+    bending_stiffness_n_m2: float | None = None
+    closed: bool | None = None
+    start_part: str | None = None
+    end_part: str | None = None
+
+
+class PhysicsLiquidResponse(BaseModel):
+    """One declared liquid with its rest-pose particles as a flat ``x, y, z`` list in the asset
+    frame; ``render_spacing_m`` is the lattice spacing of the served (possibly thinned) set."""
+
+    name: str
+    liquid: str | None = None
+    container: str | None = None
+    container_prim: str | None = None
+    fill: float | None = None
+    volume_m3: float | None = None
+    mass_kg: float | None = None
+    particle_count: int = 0
+    particle_spacing_m: float | None = None
+    render_spacing_m: float | None = None
+    surface_height_m: float | None = None
+    cavity_bottom_m: float | None = None
+    cavity_top_m: float | None = None
+    color: list[float] | None = None
+    opacity: float | None = None
+    ior: float | None = None
+    roughness: float | None = None
+    positions: list[float] = Field(default_factory=list)
+    downsampled: bool = False
+    issue: str | None = None
+
+
+class PhysicsMountResponse(BaseModel):
+    part: str
+    part_prim: str | None = None
+    reason: str | None = None
+
+
+class PhysicsAttachmentResponse(BaseModel):
+    name: str
+    part_a: str
+    part_b: str
+    prim_a: str | None = None
+    prim_b: str | None = None
+
+
+class PhysicsSummaryResponse(BaseModel):
+    """Soft parts, liquids, mounts and attachments read from the materialized ``model.usdz``."""
+
+    available: bool
+    issue: str | None = None
+    backend: str | None = None
+    soft_parts: list[PhysicsSoftPartResponse] = Field(default_factory=list)
+    liquids: list[PhysicsLiquidResponse] = Field(default_factory=list)
+    mounts: list[PhysicsMountResponse] = Field(default_factory=list)
+    attachments: list[PhysicsAttachmentResponse] = Field(default_factory=list)

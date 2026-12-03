@@ -27,9 +27,11 @@ from storage.record_mutations import recover_pending_promotions
 from storage.repo import StorageRepo
 from usdcraft._images import validate_decodable_image
 from usdcraft.compile import compile_model
+from usdcraft.generation.candidate_render import inspection_summary
 from usdcraft.generation.command import (
     GenerationResult,
     _attach_failure_context,
+    record_generation_refusal,
 )
 from usdcraft.generation.default_prompt import resolve_generation_prompt
 from usdcraft.generation.observation import (
@@ -62,15 +64,22 @@ from usdcraft.pipeline.provider import (
     ProviderProgressCallback,
 )
 from usdcraft.pipeline.provider.progress import emit_provider_progress
+from usdcraft.pipeline.refusal import AuthorBlockedError
 from usdcraft.pipeline.sdk_context import PRELOADED_SDK_DOC_PATHS
 from usdcraft.stagetime import STAGE_TRACE_FILENAME, StageTimer
+from usdcraft.training.record import annotate_promoted_record, annotation_activity
 
 
-class ProviderGenerationBlockedError(RuntimeError):
-    def __init__(self, summary: str, workspace_dir: Path) -> None:
-        super().__init__(f"Provider reported a blocker: {summary} (workspace: {workspace_dir})")
-        self.summary = summary
-        self.workspace_dir = workspace_dir
+class ProviderGenerationBlockedError(AuthorBlockedError):
+    def __init__(
+        self, summary: str, workspace_dir: Path, *, refusal_path: Path | None = None
+    ) -> None:
+        super().__init__(
+            f"Provider reported a blocker: {summary} (workspace: {workspace_dir})",
+            summary=summary,
+            workspace_dir=workspace_dir,
+            refusal_path=refusal_path,
+        )
 
 
 class ProviderGenerationCancelledError(RuntimeError):
@@ -102,8 +111,9 @@ def execute_provider_generation(
     batch_context: Mapping[str, object] | None = None,
     run_id: str | None = None,
     api_style: str = "responses",
+    image_observation: bool = False,
 ) -> GenerationResult:
-    """Directly execute one NVIDIA Provider item and use the shared Host promotion path."""
+    """Directly execute one Provider item and use the shared Host promotion path."""
 
     root = Path(repo_root).expanduser().resolve()
     if not root.is_dir():
@@ -144,6 +154,7 @@ def execute_provider_generation(
         image_path=resolved_image,
         runtime=runtime,
         timeout_seconds=config.timeout_seconds,
+        image_observation=image_observation,
         endpoint=config.endpoint,
     )
     normalized_label = str(label).strip() if label is not None else None
@@ -173,27 +184,27 @@ def execute_provider_generation(
     )
     try:
         _raise_if_provider_cancelled(cancellation_event)
-        # Image observation is one clean-context vision reading of the staged inspiration image
-        # through the same Provider transport. It is an external first reading for the Author,
-        # never binding: a failed or blocked observation degrades the run to the Author-only
-        # reading with a warning, and text-only runs skip the stage entirely.
-        image_observation = None
+        # Image observation is an optional clean-context vision reading of the staged inspiration
+        # image through the same Provider transport. It is an external first reading for the
+        # Author, never binding: a failed or blocked observation degrades the run to the
+        # Author-only reading with a warning, and text-only runs skip the stage entirely.
+        observation = None
         observation_warnings: list[str] = []
-        if workspace.input_image_path is not None:
+        if workspace.input_image_path is not None and request.image_observation:
             try:
                 with stage_timer.stage("image_observation"):
-                    image_observation = run_generation_image_observation_via_provider(
+                    observation = run_generation_image_observation_via_provider(
                         image_path=workspace.input_image_path,
                         output_dir=workspace.root / "image_observation",
                         config=config,
                         cancellation_event=cancellation_event,
                     )
                 shutil.copy2(
-                    image_observation.inventory_path,
+                    observation.inventory_path,
                     workspace.root / "image_observation.json",
                 )
                 shutil.copy2(
-                    image_observation.manifest_path,
+                    observation.manifest_path,
                     workspace.root / "image_observation_manifest.json",
                 )
             except ImageObservationError as exc:
@@ -215,8 +226,8 @@ def execute_provider_generation(
             reference_access="provider_tools",
             turn_budget=DEFAULT_PROVIDER_MAX_TURNS,
             image_observation_text=(
-                render_inventory_for_prompt(image_observation.inventory)
-                if image_observation is not None
+                render_inventory_for_prompt(observation.inventory)
+                if observation is not None
                 else None
             ),
         )
@@ -243,7 +254,22 @@ def execute_provider_generation(
             )
         _raise_if_provider_cancelled(cancellation_event)
         if harness_result.status == "blocked":
-            raise ProviderGenerationBlockedError(harness_result.summary, workspace.root)
+            raise ProviderGenerationBlockedError(
+                harness_result.summary,
+                workspace.root,
+                refusal_path=record_generation_refusal(
+                    repo_root=root,
+                    arm="provider",
+                    run_id=workspace.run_id,
+                    prompt=request.prompt,
+                    image_path=request.image_path,
+                    label=normalized_label,
+                    reason=harness_result.summary,
+                    model=config.model,
+                    reasoning_effort=config.reasoning_effort,
+                    workspace_dir=workspace.root,
+                ),
+            )
 
         # This is the same one clean mechanical/structural Host gate used by Codex Generation.
         artifacts = compile_author_output(workspace, stage_timer, compile_runner=compile_model)
@@ -258,10 +284,18 @@ def execute_provider_generation(
             "preloaded_docs": list(PRELOADED_SDK_DOC_PATHS),
             "image_observation": (
                 "external_inventory"
-                if image_observation is not None
-                else ("author_only" if workspace.input_image_path is not None else "no_image")
+                if observation is not None
+                else "no_image"
+                if workspace.input_image_path is None
+                else "author_only"
+                if request.image_observation
+                else "disabled"
             ),
-            "candidate_render": {"enabled": True, "calls": tool_executor.render_calls},
+            "candidate_render": {
+                "enabled": True,
+                "calls": tool_executor.render_calls,
+                "inspection": inspection_summary(workspace.root / "author_feedback"),
+            },
             "author_validation": tool_executor.validation_state(),
         }
         with stage_timer.stage("persist"):
@@ -287,6 +321,13 @@ def execute_provider_generation(
         warnings.extend(observation_warnings)
         for message in promotion_recovery.errors:
             warnings.append(f"Promotion recovery: {message}")
+        annotation_warnings = annotate_promoted_record(root, record_dir.name)
+        warnings.extend(annotation_warnings)
+        emit_provider_progress(
+            progress,
+            f'{PROGRESS_LABEL} | activity="{annotation_activity(annotation_warnings)}" | '
+            f"record_id={record_dir.name!r}",
+        )
 
         retained_workspace: Path | None = workspace.root
         if not keep_workspace:

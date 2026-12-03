@@ -84,6 +84,8 @@ class ReconstructionFrozenInputs:
     source_scene: NormalizedSourceScene
     semantic_image_path: Path
     scaffold_path: Path
+    # Frozen registered photo package (manifest, photo, mask, occluder); None without one.
+    photo_evidence_dir: Path | None = None
 
     @property
     def source_dependencies(self) -> tuple[ReconstructionInputIdentity, ...]:
@@ -123,14 +125,45 @@ class ReconstructionAuthorWorkspace:
     cache_dir: Path
     # Provider arm only: the Author-facing AXIAL digest derived from the full text at staging.
     axial_brief_path: Path | None = None
+    # Staged registered photo package with the Host camera and baseline; None without one.
+    photo_evidence_dir: Path | None = None
 
     @property
     def source_mesh_path(self) -> Path:
         return self.root / "inputs" / "source_mesh.usdc"
 
     @property
+    def photo_baseline_image_path(self) -> Path | None:
+        if self.photo_evidence_dir is None:
+            return None
+        from usdcraft.reconstruction.photo_evidence import BASELINE_IMAGE_NAME
+
+        return self.photo_evidence_dir / BASELINE_IMAGE_NAME
+
+    @property
+    def semantic_target_outlined(self) -> bool:
+        """The semantic image is the whole photo with the target outlined (not a crop)."""
+        return self._photo_semantic_layout()[0]
+
+    @property
+    def photo_detail_image_path(self) -> Path | None:
+        name = self._photo_semantic_layout()[1]
+        if self.photo_evidence_dir is None or name is None:
+            return None
+        return self.photo_evidence_dir / name
+
+    def _photo_semantic_layout(self) -> tuple[bool, str | None]:
+        if self.photo_evidence_dir is None:
+            return False, None
+        from usdcraft.reconstruction.photo_evidence import semantic_layout
+
+        return semantic_layout(self.photo_evidence_dir / "photo_evidence.json")
+
+    @property
     def attached_images(self) -> tuple[Path, ...]:
-        return (self.semantic_image_path,)
+        """The semantic image, then with photo evidence its close-up and the photo baseline."""
+        optional = (self.photo_detail_image_path, self.photo_baseline_image_path)
+        return (self.semantic_image_path, *(path for path in optional if path is not None))
 
     def write_task(self, text: str) -> None:
         self.task_path.write_text(text.rstrip() + "\n", encoding="utf-8")
@@ -301,6 +334,10 @@ def _freeze_reconstruction_inputs(
             preflight.scaffold,
             staging / "author" / "scaffold.py",
         )
+        photo_files = [
+            _copy_approved_file(identity, staging / "photo_evidence" / identity.path.name)
+            for identity in preflight.photo_evidence
+        ]
         manifest_path = staging / "manifest.json"
         _write_json(
             manifest_path,
@@ -336,6 +373,21 @@ def _freeze_reconstruction_inputs(
                     "sha256": scaffold.sha256,
                     "byte_count": scaffold.byte_count,
                 },
+                **(
+                    {
+                        "photo_evidence": [
+                            {
+                                "original_path": str(original.path),
+                                "frozen_path": frozen.path.relative_to(staging).as_posix(),
+                                "sha256": frozen.sha256,
+                                "byte_count": frozen.byte_count,
+                            }
+                            for original, frozen in zip(preflight.photo_evidence, photo_files)
+                        ]
+                    }
+                    if photo_files
+                    else {}
+                ),
             },
         )
         manifest_sha256 = sha256_file(manifest_path)
@@ -383,6 +435,7 @@ def _freeze_reconstruction_inputs(
         source_scene=published_scene,
         semantic_image_path=published(semantic.path),
         scaffold_path=published(scaffold.path),
+        photo_evidence_dir=approved_root / "photo_evidence" if photo_files else None,
     )
 
 
@@ -444,9 +497,25 @@ def _staged_context(workspace: ReconstructionAuthorWorkspace) -> dict[str, Any]:
                 "path": workspace.model_path.relative_to(workspace.root).as_posix(),
                 "sha256": sha256_file(workspace.model_path),
             },
+            **(
+                {
+                    "photo_evidence": {
+                        "available": True,
+                        "path": workspace.photo_evidence_dir.relative_to(workspace.root).as_posix(),
+                        "role": "registered_calibrated_photo_silhouette_evidence",
+                        "files": {
+                            str(path.relative_to(workspace.root)): sha256_file(path)
+                            for path in sorted(workspace.photo_evidence_dir.rglob("*"))
+                            if path.is_file()
+                        },
+                    }
+                }
+                if workspace.photo_evidence_dir is not None
+                else {}
+            ),
         },
         "attached_images": [
-            workspace.semantic_image_path.relative_to(workspace.root).as_posix(),
+            path.relative_to(workspace.root).as_posix() for path in workspace.attached_images
         ],
         "withheld_from_author_workspace": [
             "raw_source_mesh",
@@ -460,6 +529,39 @@ def _staged_context(workspace: ReconstructionAuthorWorkspace) -> dict[str, Any]:
         ],
         "filesystem_isolation": "evidence_protocol_not_os_security_boundary",
     }
+
+
+def _stage_photo_evidence(
+    frozen: ReconstructionFrozenInputs, inputs_dir: Path, *, source_mesh: Path
+) -> Path:
+    """Copy the frozen photo package, derive the staged camera and draw the baseline.
+
+    The producer's pose maps the source file's coordinates; the staged camera composes it with
+    the source-to-staged frame transform, so it sees ``inputs/source_mesh.usdc`` directly.
+    """
+
+    from usdcraft.reconstruction.photo_evidence import (
+        STAGED_CAMERA_NAME,
+        STAGED_DIR_NAME,
+        load_photo_evidence,
+        write_baseline,
+        write_staged_camera,
+    )
+
+    assert frozen.photo_evidence_dir is not None
+    staged = inputs_dir / STAGED_DIR_NAME
+    staged.mkdir()
+    for path in sorted(frozen.photo_evidence_dir.iterdir()):
+        if path.is_file():
+            shutil.copy2(path, staged / path.name)
+    package = load_photo_evidence(staged / "photo_evidence.json")
+    write_staged_camera(
+        package,
+        staged / STAGED_CAMERA_NAME,
+        source_to_world=frozen.source_scene.frame.matrix,
+    )
+    write_baseline(staged, source_mesh)
+    return staged
 
 
 def create_reconstruction_author_workspace(
@@ -532,6 +634,11 @@ def create_reconstruction_author_workspace(
             destination = carrier / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(dependency, destination)
+        photo_evidence_dir = (
+            _stage_photo_evidence(frozen, inputs_dir, source_mesh=inputs_dir / "source_mesh.usdc")
+            if frozen.photo_evidence_dir is not None
+            else None
+        )
 
         workspace = ReconstructionAuthorWorkspace(
             run_id=run_workspace.run_id,
@@ -553,6 +660,7 @@ def create_reconstruction_author_workspace(
             temp_dir=temp_dir,
             cache_dir=cache_dir,
             axial_brief_path=axial_brief_path,
+            photo_evidence_dir=photo_evidence_dir,
         )
         _write_json(workspace.context_manifest_path, _staged_context(workspace))
     except BaseException:

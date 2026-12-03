@@ -22,12 +22,15 @@ import { queryOptions } from "@tanstack/react-query";
 
 import {
   fetchBootstrap,
+  fetchInteractionAnnotations,
+  fetchPhysicsSummary,
   fetchReconstructionAuthorTimeline,
   fetchReconstructionAxialGeometry,
   fetchReconstructionRecord,
   fetchReconstructionRecords,
   fetchRecordInputImage,
   fetchRecordSummary,
+  fetchSimulations,
   fetchViewerStatus,
 } from "@/lib/api";
 
@@ -44,6 +47,12 @@ export const viewerQueryKeys = {
     [...viewerQueryKeys.root(), "reconstruction-records"] as const,
   reconstructionAuthorTimeline: (recordId: string) =>
     [...viewerQueryKeys.reconstructionRecord(recordId), "author-timeline"] as const,
+  interactionAnnotations: (product: "generation" | "reconstruction", recordId: string) =>
+    [...viewerQueryKeys.root(), "interactions", product, recordId] as const,
+  physicsSummary: (product: "generation" | "reconstruction", recordId: string) =>
+    [...viewerQueryKeys.root(), "physics", product, recordId] as const,
+  simulations: (product: "generation" | "reconstruction", recordId: string) =>
+    [...viewerQueryKeys.root(), "simulations", product, recordId] as const,
   reconstructionAxialGeometry: (recordId: string) =>
     [...viewerQueryKeys.reconstructionRecord(recordId), "axial-geometry"] as const,
 };
@@ -62,6 +71,31 @@ export function reconstructionAxialGeometryQueryOptions(recordId: string) {
     queryKey: viewerQueryKeys.reconstructionAxialGeometry(recordId),
     queryFn: ({ signal }) => fetchReconstructionAxialGeometry(recordId, signal),
     staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+}
+
+export function interactionAnnotationsQueryOptions(
+  product: "generation" | "reconstruction",
+  recordId: string,
+) {
+  return queryOptions({
+    queryKey: viewerQueryKeys.interactionAnnotations(product, recordId),
+    queryFn: ({ signal }) => fetchInteractionAnnotations(recordId, product, signal),
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function physicsSummaryQueryOptions(
+  product: "generation" | "reconstruction",
+  recordId: string,
+  revisionKey: string | null,
+) {
+  return queryOptions({
+    queryKey: [...viewerQueryKeys.physicsSummary(product, recordId), revisionKey ?? ""] as const,
+    queryFn: ({ signal }) => fetchPhysicsSummary(recordId, product, signal),
+    staleTime: 30_000,
     retry: false,
   });
 }
@@ -115,5 +149,16 @@ export function reconstructionRecordsQueryOptions() {
     queryKey: viewerQueryKeys.reconstructionRecords(),
     queryFn: ({ signal }) => fetchReconstructionRecords(signal),
     staleTime: 5_000,
+  });
+}
+
+/** A record's stored simulations and jobs; polled while a job is queued or running. */
+export function simulationsQueryOptions(product: "generation" | "reconstruction", recordId: string) {
+  return queryOptions({
+    queryKey: viewerQueryKeys.simulations(product, recordId),
+    queryFn: ({ signal }) => fetchSimulations(product, recordId, signal),
+    staleTime: 5_000,
+    retry: false,
+    refetchInterval: (query) => ((query.state.data?.active.length ?? 0) > 0 ? 1_500 : false),
   });
 }

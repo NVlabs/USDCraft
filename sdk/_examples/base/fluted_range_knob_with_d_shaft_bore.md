@@ -74,6 +74,16 @@ def build_object_model() -> ArticulatedObject:
         Box((SKIRT_DIAMETER, SKIRT_DIAMETER, TOTAL_HEIGHT)),
         mass=0.10,
     )
+    # KnobGeometry centres its 24 mm body on z = 0, so the top face is at z = 12 mm.
+    model.interaction(
+        "pick_up",
+        "pick",
+        "knob",
+        point=(0.0, 0.0, 0.012),
+        approach=(0.0, 0.0, -1.0),
+        closing=(1.0, 0.0, 0.0),
+        width=0.042,
+    )
     return model
 
 

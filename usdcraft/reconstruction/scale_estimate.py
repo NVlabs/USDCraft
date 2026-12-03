@@ -144,16 +144,29 @@ def scale_result_schema() -> dict[str, Any]:
 
 
 def build_scale_estimate_task(
-    *, request_text: str, label: str | None, response_instruction: str = SCALE_TOOL_RESPONSE
+    *,
+    request_text: str,
+    label: str | None,
+    target_outlined: bool = False,
+    response_instruction: str = SCALE_TOOL_RESPONSE,
 ) -> str:
     """The one-shot task for the scale estimator (a fresh agent; positive, self-contained).
 
     ``response_instruction`` names how the arm returns the estimate: the Provider function tool
-    or the Codex JSON final response.
+    or the Codex JSON final response. ``target_outlined`` describes a whole-scene photo whose
+    target object is outlined in magenta.
     """
 
     label_line = f"User label: {label.strip()}\n" if label and label.strip() else ""
-    return f"""You see one photograph or render of a real object and the request that names what it is.
+    opening = (
+        "You see one photograph of a scene in which the object to measure is outlined in magenta, "
+        "and the request that names what it is. Other objects in the photo are scale cues, not "
+        "the object."
+        if target_outlined
+        else "You see one photograph or render of a real object and the request that names what "
+        "it is."
+    )
+    return f"""{opening}
 
 Request: {request_text.strip()}
 {label_line}
@@ -246,6 +259,7 @@ def estimate_subject_scale(
     semantic_image_path: Path,
     request_text: str,
     label: str | None,
+    target_outlined: bool = False,
     config: Any,
     cancellation_event: Event | None = None,
     client: Any | None = None,
@@ -256,7 +270,9 @@ def estimate_subject_scale(
     from usdcraft.pipeline.provider.harness import image_path_to_data_url
 
     resolved_client = client or NvidiaResponsesClient(config, cancellation_event=cancellation_event)
-    task = build_scale_estimate_task(request_text=request_text, label=label)
+    task = build_scale_estimate_task(
+        request_text=request_text, label=label, target_outlined=target_outlined
+    )
     message = {
         "role": "user",
         "content": [
@@ -300,6 +316,7 @@ def estimate_subject_scale_via_codex(
     semantic_image_path: Path,
     request_text: str,
     label: str | None,
+    target_outlined: bool = False,
     model: str | None,
     reasoning_effort: str | None,
     executable: str | None = None,
@@ -331,7 +348,10 @@ def estimate_subject_scale_via_codex(
     )
     runner = process_runner or _default_process_runner
     task = build_scale_estimate_task(
-        request_text=request_text, label=label, response_instruction=SCALE_JSON_RESPONSE
+        request_text=request_text,
+        label=label,
+        response_instruction=SCALE_JSON_RESPONSE,
+        target_outlined=target_outlined,
     )
     image = Path(semantic_image_path)
     last_error: ScaleEstimateError | None = None

@@ -54,13 +54,17 @@ Corp.). Both are distributed under the SIL Open Font License, Version 1.1; the l
 `viewer/web/public/licenses/OFL-Sora.txt` and `viewer/web/public/licenses/OFL-IBM-Plex-Mono.txt`.
 
 Example assets and images. The following files are NVIDIA material, created by the USDCraft
-authors and released under this product's Apache License, Version 2.0: the reference photos
-`assets/generation/forklift.jpg` and `assets/generation/microwave.jpg` (photographed by the
-authors); the reconstruction inputs under `assets/reconstruction/cabinet/`,
-`assets/reconstruction/excavator/` and `assets/reconstruction/paper_cutter/` (each `mesh.glb` was
-generated with USDCraft and each `photo.jpg` was photographed by the authors); the Viewer screenshot
-`docs/images/viewer.jpg`; and the project mark `viewer/web/public/usdcraft-mark.png`. No
-third-party photographs, meshes or artwork are included.
+authors and released under this product's Apache License, Version 2.0: the example inputs under
+`assets/` (the reference images `assets/generation/plush_elephant.jpg` and
+`assets/generation/teapot.jpg`, and the `mesh.glb` and `photo.jpg` of
+`assets/reconstruction/egg_carton/` and `assets/reconstruction/burger_bun/`, each exported or
+rendered from an asset generated with USDCraft); the Viewer demonstration
+`docs/images/usdcraft-v2-viewer.gif`; the action-test animation `docs/images/usdcraft-v2-actions.gif`
+(rendered from USDCraft assets); the project mark `viewer/web/public/usdcraft-mark.png`; and the
+wordmarks `docs/images/usdcraft-wordmark-light.svg` and `usdcraft-wordmark-dark.svg`, whose letter
+outlines are set in Montserrat (copyright The Montserrat.Git Project Authors, SIL Open Font
+License 1.1; see `third_party/upstream_licenses/montserrat/OFL.txt`). No other third-party
+photographs, meshes or artwork are included.
 
 The SDK bundles the DejaVu Sans fonts (`sdk/_core/assets/fonts/`): Bitstream Vera fonts copyright
 2003 Bitstream, Inc., with DejaVu changes in the public domain and Arev glyphs copyright 2006

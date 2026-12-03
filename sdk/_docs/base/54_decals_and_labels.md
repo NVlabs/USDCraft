@@ -155,6 +155,13 @@ for row in range(3):
         label.paste(icon, (0.18 + col * 0.32, 0.42 + row * 0.16, 0.26, 0.13))
 ```
 
+## Decals on deformable Parts
+
+A label on a squeezable bottle wall, a print on a towel or a badge on a plush body belongs to the
+dynamic surface or volume Part it lies on: call `decal` on that Part, and the decal deforms with
+it. On a neighbouring rigid Part (a cap, a collar) it would stay rigid while the wall under it is
+squeezed, and the compile warns about such a visual.
+
 ## When NOT to use a decal
 
 Only printed/painted/applied graphics are decals. Features that are genuinely

@@ -17,12 +17,14 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import trimesh
 
 from usdcraft.reconstruction.face_features import (
     HEIGHT_MIN_M,
     HEIGHT_PEAK_FACTOR,
     HEIGHT_PLATEAU_PEAK_FACTOR,
+    FaceFeatureSummary,
     detect_face_features,
     format_face_features,
     parse_face_features,
@@ -48,8 +50,22 @@ def _fascia_with_buttons(height: float, *, xs=(-0.08, -0.04, 0.0, 0.04, 0.08)) -
     return trimesh.util.concatenate(parts)
 
 
-def test_five_millimetre_buttons_survive_the_peak_gate() -> None:
-    summary = detect_face_features([_Component(_fascia_with_buttons(0.005))])
+@pytest.fixture(scope="module")
+def five_caps() -> FaceFeatureSummary:
+    """Features of the default five-cap 5 mm fascia, shared by the tests that only read them."""
+
+    return detect_face_features([_Component(_fascia_with_buttons(0.005))])
+
+
+@pytest.fixture(scope="module")
+def two_caps() -> FaceFeatureSummary:
+    """Features of a 5 mm fascia with caps at x=-0.03 and x=+0.03, shared read-only."""
+
+    return detect_face_features([_Component(_fascia_with_buttons(0.005, xs=(-0.03, 0.03)))])
+
+
+def test_five_millimetre_buttons_survive_the_peak_gate(five_caps: FaceFeatureSummary) -> None:
+    summary = five_caps
     assert summary.pitch_m == 0.002  # 300 mm body: the 2 mm floor applies, height_min is 3 mm
     front = [f for f in summary.features if f.face == "-Y"]
     assert len(front) == 5, (summary.features, summary.rejected)
@@ -68,8 +84,10 @@ def test_two_millimetre_relief_is_still_below_the_median_floor() -> None:
     assert not [f for f in summary.features if f.face == "-Y"]
 
 
-def test_feature_placement_matches_one_to_one_and_lists_both_remainders() -> None:
-    source = detect_face_features([_Component(_fascia_with_buttons(0.005))]).features
+def test_feature_placement_matches_one_to_one_and_lists_both_remainders(
+    five_caps: FaceFeatureSummary,
+) -> None:
+    source = five_caps.features
     # the candidate builds three of the five caps, one of them 20 mm off, plus a stray knob
     candidate_mesh = _fascia_with_buttons(0.006, xs=(-0.08, -0.02, 0.08))
     knob = trimesh.creation.cylinder(radius=0.015, height=0.012)
@@ -99,10 +117,10 @@ def test_feature_placement_matches_one_to_one_and_lists_both_remainders() -> Non
     assert "DISCREPANCIES (0)" in text
 
 
-def test_feature_placement_rejects_a_size_mismatch_as_a_match() -> None:
-    source = detect_face_features(
-        [_Component(_fascia_with_buttons(0.005, xs=(-0.03, 0.03)))]
-    ).features
+def test_feature_placement_rejects_a_size_mismatch_as_a_match(
+    two_caps: FaceFeatureSummary,
+) -> None:
+    source = two_caps.features
     assert len([f for f in source if f.face == "-Y"]) == 2
     # a 54 mm cap where the source has a 24 mm one: same place, 2.25x the size, not a match
     big = trimesh.creation.box(extents=(0.3, 0.2, 0.25))
@@ -115,11 +133,12 @@ def test_feature_placement_rejects_a_size_mismatch_as_a_match() -> None:
     assert len(result["unbuilt_source"]) == 2 and len(result["candidate_only"]) == 1
 
 
-def test_a_lone_band_blob_is_not_a_button_but_a_row_is() -> None:
+@pytest.mark.slow
+def test_a_lone_band_blob_is_not_a_button_but_a_row_is(two_caps: FaceFeatureSummary) -> None:
     lone = detect_face_features([_Component(_fascia_with_buttons(0.005, xs=(0.0,)))])
     assert not [f for f in lone.features if f.face == "-Y"]
     assert lone.rejected.get("L1_lone", 0) >= 1
-    pair = detect_face_features([_Component(_fascia_with_buttons(0.005, xs=(-0.03, 0.03)))])
+    pair = two_caps
     assert len([f for f in pair.features if f.face == "-Y"]) == 2
     # a tall lone cap (peak above twice the floor) needs no row
     tall = detect_face_features([_Component(_fascia_with_buttons(0.010, xs=(0.0,)))])

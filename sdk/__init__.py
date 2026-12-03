@@ -22,8 +22,31 @@ from __future__ import annotations
 
 from ._core.articulated_object import ArticulatedObject
 from ._core.assets import mesh_from_input
+from ._core.cable import Cable, CableProperties, add_cable
+from ._core.deformable import (
+    NewtonSurfaceProperties,
+    PhysxSurfaceProperties,
+    SurfaceDeformableProperties,
+    SurfaceFold,
+    SurfaceShell,
+    SurfaceWrinkles,
+    surface_grid,
+)
 from ._core.errors import SDKError, ValidationError
+from ._core.fabric import FabricTextures, fabric_textures
 from ._core.geometry_scale import scale_geometry_to_size
+from ._core.interactions import (
+    AssetCategory,
+    Extent,
+    Feature,
+    FeatureFunction,
+    FeatureRegion,
+    GraspFreedom,
+    Interaction,
+    InteractionKind,
+    Latch,
+    RotationalSymmetry,
+)
 from ._core.mesh import (
     AFrameGeometry,
     ArcPipeGeometry,
@@ -117,6 +140,7 @@ from ._core.mesh import (
     WheelSpokes,
     WirePath,
     WirePolylineGeometry,
+    array_geometry,
     beam_between,
     boolean_difference,
     boolean_intersection,
@@ -127,8 +151,14 @@ from ._core.mesh import (
     mesh_from_geometry,
     mesh_from_sdf,
     mesh_health,
+    mirror_geometry,
+    pile_geometry,
+    project_uvs,
+    push_geometry,
+    radial_array_geometry,
     resample_side_sections,
     rounded_rect_profile,
+    rounded_slab_geometry,
     sample_arc_3d,
     sample_catmull_rom_spline_2d,
     sample_catmull_rom_spline_3d,
@@ -144,6 +174,7 @@ from ._core.mesh import (
     smooth_difference,
     smooth_geometry,
     snap_to,
+    solidify_geometry,
     split_superellipse_side_loft,
     subdivide_geometry,
     superellipse_profile,
@@ -151,6 +182,7 @@ from ._core.mesh import (
     sweep_profile_along_spline,
     taubin_smooth_geometry,
     tube_from_spline_points,
+    warp_geometry,
     weld,
     wire_from_points,
 )
@@ -167,6 +199,7 @@ from ._core.placement import (
     wrap_mesh_onto_surface,
     wrap_profile_onto_surface,
 )
+from ._core.rod import Rod, RodEnd, RodLinks, RodProperties, add_rod
 from ._core.section_loft import (
     LoftSection,
     LoftTessellation,
@@ -181,6 +214,7 @@ from ._core.segmented_flexible_member import (
     SpatialSegmentJoint,
     add_segmented_flexible_member,
 )
+from ._core.sewing import SewnSurface, flat_garment, sew_panels
 from ._core.shell_partition import (
     ShellPartitionRegion,
     ShellPartitionSpec,
@@ -225,6 +259,7 @@ from ._core.types import (
     Visual,
     estimate_mass_from_density,
 )
+from ._core.volume import VolumeDeformableProperties
 
 _CADQUERY_EXPORTS = {
     "CadQueryMeshExport",
@@ -373,6 +408,15 @@ __all__ = [
     "smooth_geometry",
     "taubin_smooth_geometry",
     "displace_geometry",
+    "project_uvs",
+    "array_geometry",
+    "mirror_geometry",
+    "pile_geometry",
+    "push_geometry",
+    "radial_array_geometry",
+    "solidify_geometry",
+    "rounded_slab_geometry",
+    "warp_geometry",
     "simplify_geometry",
     "wire_from_points",
     "tube_from_spline_points",
@@ -398,12 +442,30 @@ __all__ = [
     "resample_side_sections",
     "rounded_rect_profile",
     "superellipse_profile",
+    "Cable",
+    "CableProperties",
+    "add_cable",
+    "Rod",
+    "RodEnd",
+    "RodLinks",
+    "RodProperties",
+    "add_rod",
     "PlanarSegmentJoint",
     "SegmentedFlexibleMember",
     "SegmentedFlexibleMemberSpec",
     "SpatialSegmentJoint",
     "add_segmented_flexible_member",
     "ArticulatedObject",
+    "AssetCategory",
+    "Extent",
+    "Feature",
+    "FeatureFunction",
+    "FeatureRegion",
+    "GraspFreedom",
+    "Interaction",
+    "InteractionKind",
+    "Latch",
+    "RotationalSymmetry",
     "AllowedOverlap",
     "DisconnectedGeometryClassification",
     "TestContext",
@@ -424,6 +486,19 @@ __all__ = [
     "Box",
     "BaseMode",
     "BodyModel",
+    "SurfaceDeformableProperties",
+    "VolumeDeformableProperties",
+    "SurfaceFold",
+    "SurfaceShell",
+    "SurfaceWrinkles",
+    "FabricTextures",
+    "fabric_textures",
+    "surface_grid",
+    "SewnSurface",
+    "sew_panels",
+    "flat_garment",
+    "PhysxSurfaceProperties",
+    "NewtonSurfaceProperties",
     "CollisionApproximation",
     "CollisionProperties",
     "Cylinder",

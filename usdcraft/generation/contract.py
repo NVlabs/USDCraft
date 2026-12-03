@@ -70,8 +70,13 @@ class GenerationRequest:
     reasoning_effort: CodexReasoningEffort | str = CodexReasoningEffort.HIGH
     runtime_source: str = "unreported"
     selection_source: str = "unreported"
+    # Run the independent advisory image inventory before the Author; the image itself is always
+    # attached to the Author.
+    image_observation: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.image_observation, bool):
+            raise ValueError("image_observation must be a boolean")
         prompt = str(self.prompt).strip()
         if not prompt:
             raise ValueError("Generation text prompt is required.")
@@ -136,6 +141,7 @@ class GenerationRequest:
                 "kind": self.input_kind.value,
                 "image_role": self.image_role.value if self.image_role is not None else None,
                 "image_path": str(self.image_path) if self.image_path is not None else None,
+                "image_observation": self.image_observation,
             },
             "codex": {
                 "model": self.model,
@@ -203,6 +209,7 @@ class GenerationPreflight:
                     str(self.request.image_path) if self.request.image_path is not None else None
                 ),
                 "image_sha256": self.image_sha256,
+                "image_observation": self.request.image_observation,
             },
             "codex": {
                 "model_id": self.request.runtime.model_id,

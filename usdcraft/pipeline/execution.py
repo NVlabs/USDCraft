@@ -44,7 +44,7 @@ def _provider_selection_source(*, model: str | None, reasoning: str | None) -> s
 def _require_isolated_provider_compile_worker(
     environ: Mapping[str, str] | None = None,
 ) -> None:
-    """Keep generated code out of the process that owns the NVIDIA client credential."""
+    """Keep generated code out of the process that owns the Provider client credential."""
 
     env = os.environ if environ is None else environ
     # Fail before any Provider call; compile always runs model.py in a timed ``spawn`` worker

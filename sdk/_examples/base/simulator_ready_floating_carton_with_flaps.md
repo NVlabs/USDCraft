@@ -138,6 +138,14 @@ def build_object_model() -> ArticulatedObject:
         name="right_wall",
     )
 
+    model.interaction(
+        "pick_up",
+        "pick",
+        body,
+        point=(WIDTH / 2.0 + THICKNESS / 2.0, 0.0, HEIGHT / 2.0),
+        approach=(-1.0, 0.0, 0.0),
+    )
+
     flap_specs = (
         (
             "front_flap",

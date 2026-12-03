@@ -35,6 +35,7 @@ from storage.artifact_contract import (
     RECONSTRUCTION_MANIFEST_SCHEMA_VERSION,
     RECONSTRUCTION_VALIDATION_PROFILE,
     physics_output_contract,
+    simulation_fidelity_metadata,
     validate_reconstruction_materialization_contract,
 )
 from storage.canonical_promotion import (
@@ -944,6 +945,8 @@ def _stage_and_commit(
             "trace_available": True,
         },
         "usdcraft": {"promotion_transaction_id": promotion.transaction_id},
+        # The Author's declared simulation fidelity, only when model.py declares one.
+        **(simulation_fidelity_metadata(compile_report) or {}),
     }
     _write_json(promotion.record_dir / "record.json", record)
     return commit_canonical_promotion(
@@ -1319,6 +1322,23 @@ def _copy_evidence(
                 source=source,
                 relative_path=relative,
                 role="source_render_author_context_snapshot",
+            )
+    photo_evidence = context.get("allowed_evidence", {}).get("photo_evidence", {})
+    if photo_evidence.get("available"):
+        # The registered photo package as the Author saw it, with the Host camera and baseline.
+        author_root = evidence.author_evidence_manifest_path.parent
+        for index, relative in enumerate(sorted(photo_evidence.get("files", {}))):
+            relative_path = Path(relative)
+            if relative_path.is_absolute() or ".." in relative_path.parts:
+                raise ValueError("Invalid photo evidence context path")
+            source = author_root / relative_path
+            if sha256_file(source) != photo_evidence["files"][relative]:
+                raise ValueError("Staged photo evidence identity changed")
+            copy_author_context(
+                key=f"author_context_photo_evidence_{index:04d}",
+                source=source,
+                relative_path=relative,
+                role="photo_evidence_author_context_snapshot",
             )
 
     def audit_key(source: Path, mapping: dict[Path, str], *, label: str) -> str:

@@ -40,6 +40,7 @@ from usdcraft.reconstruction.axial import (
     format_axial,
     format_voxel_artifact,
 )
+from usdcraft.reconstruction.multiview import SourceOverlayArtifacts, prepare_source_overlay
 from usdcraft.reconstruction.source import (
     NormalizedSourceArtifacts,
     NormalizedSourceScene,
@@ -47,7 +48,6 @@ from usdcraft.reconstruction.source import (
     load_normalized_source,
     write_normalized_source,
 )
-from usdcraft.reconstruction.source_overlay import SourceOverlayArtifacts, prepare_source_overlay
 
 MESH_PREPROCESS_MANIFEST_SCHEMA = "reconstruction_mesh_preprocess_case"
 

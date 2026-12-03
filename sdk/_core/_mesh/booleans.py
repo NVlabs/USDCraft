@@ -244,9 +244,24 @@ def _point_inside_manifold(manifold, point: Vec3, *, probe_size: float) -> bool:
     return not (manifold ^ probe).is_empty()
 
 
-def _geometry_from_manifold(manifold) -> MeshGeometry:
+def _geometry_from_manifold(manifold, *, merge_planar_faces: bool = True) -> MeshGeometry:
     if manifold is None or manifold.is_empty():
         return MeshGeometry()
+
+    if not merge_planar_faces:
+        # Curved meshes have nearly one plane per triangle: keep manifold's triangles, collapsing
+        # the micrometre slivers a cut through a curved surface leaves.
+        out_mesh = manifold.simplify(1e-6).to_mesh()
+        vp = np.asarray(out_mesh.vert_properties, dtype=np.float64)
+        tri = np.asarray(out_mesh.tri_verts, dtype=np.int64)
+        if vp.size == 0 or tri.size == 0:
+            return MeshGeometry()
+        geometry = MeshGeometry(
+            vertices=[(float(v[0]), float(v[1]), float(v[2])) for v in vp[:, :3]],
+            faces=[(int(a), int(b), int(c)) for a, b, c in tri],
+        )
+        _set_manifold_provenance(geometry, manifold)
+        return geometry
 
     out_mesh = manifold.to_mesh()
     vp = np.asarray(out_mesh.vert_properties, dtype=np.float64)
@@ -390,15 +405,19 @@ def _is_expected_boolean_fallback_error(exc: BaseException) -> bool:
     return module_name.startswith("manifold")
 
 
-def boolean_union(a: MeshGeometry, b: MeshGeometry) -> MeshGeometry:
+def boolean_union(
+    a: MeshGeometry, b: MeshGeometry, *, merge_planar_faces: bool = True
+) -> MeshGeometry:
     """
     Compute a solid boolean union of two meshes.
 
     Both inputs must be manifold solids. This is an MVP wrapper for clean geometry.
+    ``merge_planar_faces`` re-triangulates each flat face of the result; pass False for curved
+    (organic, lofted, SDF) meshes, which it slows down and can fail on.
     """
     ma = _manifold_from_geometry(a, name="a")
     mb = _manifold_from_geometry(b, name="b")
-    result = _geometry_from_manifold(ma + mb)
+    result = _geometry_from_manifold(ma + mb, merge_planar_faces=merge_planar_faces)
     result.normal_crease_deg = _resolved_normal_crease((a, b))
     return result
 
@@ -412,28 +431,36 @@ def _boolean_union_many(geometries: Sequence[MeshGeometry]) -> MeshGeometry:
     return result
 
 
-def boolean_difference(a: MeshGeometry, b: MeshGeometry) -> MeshGeometry:
+def boolean_difference(
+    a: MeshGeometry, b: MeshGeometry, *, merge_planar_faces: bool = True
+) -> MeshGeometry:
     """
     Compute a solid boolean difference: ``a - b``.
 
     Both inputs must be manifold solids. This is an MVP wrapper for clean geometry.
+    ``merge_planar_faces`` re-triangulates each flat face of the result; pass False for curved
+    (organic, lofted, SDF) meshes, which it slows down and can fail on.
     """
     ma = _manifold_from_geometry(a, name="a")
     mb = _manifold_from_geometry(b, name="b")
-    result = _geometry_from_manifold(ma - mb)
+    result = _geometry_from_manifold(ma - mb, merge_planar_faces=merge_planar_faces)
     result.normal_crease_deg = a.normal_crease_deg
     return result
 
 
-def boolean_intersection(a: MeshGeometry, b: MeshGeometry) -> MeshGeometry:
+def boolean_intersection(
+    a: MeshGeometry, b: MeshGeometry, *, merge_planar_faces: bool = True
+) -> MeshGeometry:
     """
     Compute a solid boolean intersection of two meshes.
 
     Both inputs must be manifold solids. This is an MVP wrapper for clean geometry.
+    ``merge_planar_faces`` re-triangulates each flat face of the result; pass False for curved
+    (organic, lofted, SDF) meshes, which it slows down and can fail on.
     """
     ma = _manifold_from_geometry(a, name="a")
     mb = _manifold_from_geometry(b, name="b")
-    result = _geometry_from_manifold(ma ^ mb)
+    result = _geometry_from_manifold(ma ^ mb, merge_planar_faces=merge_planar_faces)
     result.normal_crease_deg = _resolved_normal_crease((a, b))
     return result
 
@@ -454,6 +481,7 @@ def mesh_from_geometry(
             source_transform=_primitive_source_transform(geometry),
             materialized_path=resolved_path.as_posix(),
             normal_crease_deg=geometry.normal_crease_deg,
+            unexported_texture=geometry.texture is not None,
         )
 
     session = get_active_asset_session(create_if_missing=True)
@@ -467,7 +495,40 @@ def mesh_from_geometry(
         source_transform=_primitive_source_transform(geometry),
         materialized_path=info.path.as_posix(),
         normal_crease_deg=geometry.normal_crease_deg,
+        unexported_texture=geometry.texture is not None,
     )
+
+
+def mesh_texture_warnings(model: object) -> list[str]:
+    """Authoring feedback for visuals whose MeshGeometry texture was not exported.
+
+    ``MeshGeometry.texture`` is the decal canvas; ``mesh_from_geometry`` writes geometry and UVs
+    only, so such a visual shows its material alone. A material with ``base_color_texture``
+    already paints the visual and needs no warning.
+    """
+
+    materials = {
+        getattr(item, "name", None): item for item in getattr(model, "materials", ()) or ()
+    }
+    messages: list[str] = []
+    for part in getattr(model, "parts", ()) or ():
+        for visual in getattr(part, "visuals", ()) or ():
+            geometry = getattr(visual, "geometry", None)
+            if not getattr(geometry, "unexported_texture", False):
+                continue
+            material = visual.material
+            if isinstance(material, str):
+                material = materials.get(material)
+            if getattr(material, "base_color_texture", None) is not None:
+                continue
+            messages.append(
+                f"Part {part.name!r} visual {visual.name!r}: mesh_from_geometry exports geometry "
+                "and UVs only; MeshGeometry.texture is a decal canvas and is not exported, so "
+                "this visual shows only its material color. For a painted surface, save the "
+                "image to model.assets.mesh_path(...) and give the material "
+                "base_color_texture=model.assets.mesh_ref(...), or place a TextureCanvas decal."
+            )
+    return messages
 
 
 def _looks_like_legacy_mesh_filename(value: str) -> bool:

@@ -224,6 +224,19 @@ def test_mesh_health_and_normals_keep_vertex_bow_tie_fans_separate() -> None:
     assert float(np.dot(normals[0, 0], normals[1, 0])) == pytest.approx(0.0, abs=1e-6)
 
 
+def test_normal_generation_gives_zero_area_triangles_their_neighbours_normal() -> None:
+    # A flat quad plus a sliver whose three corners lie on one edge (a collapsed triangle, as
+    # scanned and boolean meshes carry): the quad keeps +z and the sliver takes it too.
+    vertices = np.asarray(
+        [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.5, 0.0, 0.0)]
+    )
+    faces = np.asarray([(0, 1, 2), (0, 2, 3), (0, 4, 1)], dtype=np.int64)
+
+    normals = crease_aware_face_varying_normals(vertices, faces).reshape(-1, 3, 3)
+
+    assert np.allclose(normals, [0.0, 0.0, 1.0])
+
+
 def test_normal_generation_refuses_pathological_vertex_valence() -> None:
     count = 4097
     angles = np.linspace(0.0, 2.0 * np.pi, count, endpoint=False)
@@ -574,3 +587,24 @@ def test_managed_normal_crease_reaches_usd_face_varying_normals(tmp_path: Path) 
 
     assert dots["hard"] == pytest.approx(0.0, abs=1e-6)
     assert dots["smooth"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_merging_many_pieces_at_once_equals_merging_them_one_by_one() -> None:
+    import trimesh
+
+    def piece(x: float, crease: float | None) -> MeshGeometry:
+        box = trimesh.creation.box((0.01, 0.01, 0.01))
+        box.apply_translation((x, 0.0, 0.0))
+        geom = MeshGeometry(vertices=box.vertices.tolist(), faces=box.faces.tolist())
+        return geom.set_normal_crease_deg(crease)
+
+    creases = [None, 30.0, None, 60.0, 45.0]
+    one_by_one = piece(0.0, None)
+    for i, crease in enumerate(creases):
+        one_by_one.merge(piece(0.02 * (i + 1), crease))
+    at_once = piece(0.0, None).merge(*(piece(0.02 * (i + 1), c) for i, c in enumerate(creases)))
+    assert at_once.vertices == one_by_one.vertices
+    assert at_once.faces == one_by_one.faces
+    assert at_once.normal_crease_deg == one_by_one.normal_crease_deg
+    with pytest.raises(TypeError):
+        piece(0.0, None).merge(piece(0.1, None), "not a mesh")  # type: ignore[arg-type]

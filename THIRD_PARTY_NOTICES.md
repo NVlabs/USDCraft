@@ -36,6 +36,7 @@ from another project states so in its license header; `NOTICE` explains the one 
 | Articraft (portions of the SDK, Viewer, compile feedback, storage, `scaffold.py`) | Apache-2.0 | Copyright the Articraft contributors | `sdk/`, `tests/sdk/`, `viewer/api/`, `viewer/web/`, `usdcraft/compile/`, `storage/`, `scaffold.py` | [`NOTICE`](NOTICE); upstream [github.com/articraftresearch/Articraft](https://github.com/articraftresearch/Articraft) |
 | cq_gears (adapted gear generator) | Apache-2.0 | Copyright 2021 meadiode@github | `sdk/_extensions/cadquery/gears.py` | File header; [`NOTICE`](NOTICE); upstream [github.com/meadiode/cq_gears](https://github.com/meadiode/cq_gears) |
 | CadQuery documentation and examples (adapted) | Apache-2.0 | Copyright CadQuery Development Team | `sdk/_docs/cadquery/`, `sdk/_examples/cadquery/` | [`NOTICE`](NOTICE); upstream [github.com/CadQuery/cadquery](https://github.com/CadQuery/cadquery) |
+| Montserrat (letter outlines of the README wordmark) | OFL-1.1 | Copyright 2024 The Montserrat.Git Project Authors | `docs/images/usdcraft-wordmark-light.svg`, `docs/images/usdcraft-wordmark-dark.svg` | [`third_party/upstream_licenses/montserrat/OFL.txt`](third_party/upstream_licenses/montserrat/OFL.txt) |
 | DejaVu Sans and DejaVu Sans Bold | Bitstream-Vera AND Arev terms (DejaVu changes public domain) | Copyright 2003 Bitstream, Inc.; Arev glyphs Copyright 2006 Tavmjong Bah | `sdk/_core/assets/fonts/` | [`sdk/_core/assets/fonts/LICENSE.txt`](sdk/_core/assets/fonts/LICENSE.txt) |
 | Sora (bundled through `@fontsource/sora`) | OFL-1.1 | Copyright 2019 The Sora Project Authors | `viewer/web/` (Viewer bundle) | [`viewer/web/public/licenses/OFL-Sora.txt`](viewer/web/public/licenses/OFL-Sora.txt) |
 | IBM Plex Mono (bundled through `@fontsource/ibm-plex-mono`) | OFL-1.1 | Copyright 2017 IBM Corp. All rights reserved. | `viewer/web/` (Viewer bundle) | [`viewer/web/public/licenses/OFL-IBM-Plex-Mono.txt`](viewer/web/public/licenses/OFL-IBM-Plex-Mono.txt) |
@@ -83,7 +84,7 @@ Resolved from `uv.lock` as the dependency closure of the `[project] dependencies
 | multimethod | 1.12 | Apache-2.0 | Copyright 2022 Aric Coady | [LICENSE.txt](third_party/licenses/python/multimethod-1.12/LICENSE.txt) | <https://github.com/coady/multimethod> |
 | **networkx** | 3.6.1 | BSD-3-Clause | Copyright (c) 2004-2025, NetworkX Developers | [LICENSE.txt](third_party/licenses/python/networkx-3.6.1/LICENSE.txt) | <https://networkx.org/> |
 | nlopt | 2.10.0 | MIT | Copyright (c) 2007-2011 Massachusetts Institute of Technology | [LICENSE](third_party/licenses/python/nlopt-2.10.0/LICENSE) | <https://nlopt.readthedocs.io/en/latest/> |
-| numba | 0.66.0 | BSD-2-Clause (2-clause text in LICENSE) | Copyright (c) 2012, Anaconda, Inc. | [LICENSE](third_party/licenses/python/numba-0.66.0/LICENSE), [LICENSES.third-party](third_party/licenses/python/numba-0.66.0/LICENSES.third-party) | <https://numba.pydata.org> |
+| **numba** | 0.66.0 | BSD-2-Clause (2-clause text in LICENSE) | Copyright (c) 2012, Anaconda, Inc. | [LICENSE](third_party/licenses/python/numba-0.66.0/LICENSE), [LICENSES.third-party](third_party/licenses/python/numba-0.66.0/LICENSES.third-party) | <https://numba.pydata.org> |
 | **numpy** | 2.4.6 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | Copyright (c) 2005-2025, NumPy Developers. | [LICENSE.txt](third_party/licenses/python/numpy-2.4.6/LICENSE.txt), [numpy/_core/include/numpy/libdivide/LICENSE.txt](third_party/licenses/python/numpy-2.4.6/numpy/_core/include/numpy/libdivide/LICENSE.txt), [numpy/_core/src/common/pythoncapi-compat/COPYING](third_party/licenses/python/numpy-2.4.6/numpy/_core/src/common/pythoncapi-compat/COPYING), [numpy/_core/src/highway/LICENSE](third_party/licenses/python/numpy-2.4.6/numpy/_core/src/highway/LICENSE), [numpy/_core/src/multiarray/dragon4_LICENSE.txt](third_party/licenses/python/numpy-2.4.6/numpy/_core/src/multiarray/dragon4_LICENSE.txt), [numpy/_core/src/npysort/x86-simd-sort/LICENSE.md](third_party/licenses/python/numpy-2.4.6/numpy/_core/src/npysort/x86-simd-sort/LICENSE.md), [numpy/_core/src/umath/svml/LICENSE](third_party/licenses/python/numpy-2.4.6/numpy/_core/src/umath/svml/LICENSE), [numpy/fft/pocketfft/LICENSE.md](third_party/licenses/python/numpy-2.4.6/numpy/fft/pocketfft/LICENSE.md), [numpy/linalg/lapack_lite/LICENSE.txt](third_party/licenses/python/numpy-2.4.6/numpy/linalg/lapack_lite/LICENSE.txt), [numpy/ma/LICENSE](third_party/licenses/python/numpy-2.4.6/numpy/ma/LICENSE), [numpy/random/LICENSE.md](third_party/licenses/python/numpy-2.4.6/numpy/random/LICENSE.md), [numpy/random/src/distributions/LICENSE.md](third_party/licenses/python/numpy-2.4.6/numpy/random/src/distributions/LICENSE.md), [numpy/random/src/mt19937/LICENSE.md](third_party/licenses/python/numpy-2.4.6/numpy/random/src/mt19937/LICENSE.md), [numpy/random/src/pcg64/LICENSE.md](third_party/licenses/python/numpy-2.4.6/numpy/random/src/pcg64/LICENSE.md), [numpy/random/src/philox/LICENSE.md](third_party/licenses/python/numpy-2.4.6/numpy/random/src/philox/LICENSE.md), [numpy/random/src/sfc64/LICENSE.md](third_party/licenses/python/numpy-2.4.6/numpy/random/src/sfc64/LICENSE.md), [numpy/random/src/splitmix64/LICENSE.md](third_party/licenses/python/numpy-2.4.6/numpy/random/src/splitmix64/LICENSE.md) | <https://numpy.org> |
 | packaging | 26.2 | Apache-2.0 OR BSD-2-Clause | Copyright (c) Donald Stufft and individual contributors. | [LICENSE](third_party/licenses/python/packaging-26.2/LICENSE), [LICENSE.APACHE](third_party/licenses/python/packaging-26.2/LICENSE.APACHE), [LICENSE.BSD](third_party/licenses/python/packaging-26.2/LICENSE.BSD) | <https://github.com/pypa/packaging> |
 | **pillow** | 12.3.0 | MIT-CMU | Copyright © 1997-2011 by Secret Labs AB | [LICENSE](third_party/licenses/python/pillow-12.3.0/LICENSE) | <https://python-pillow.github.io> |
@@ -318,7 +319,7 @@ is not part of the lockfile.
 | @esbuild/android-arm | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/android-arm> |
 | @esbuild/android-arm64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/android-arm64> |
 | @esbuild/android-x64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/android-x64> |
-| @esbuild/darwin-arm64 | 0.27.4 | MIT | see license text | <https://github.com/evanw/esbuild> |
+| @esbuild/darwin-arm64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/darwin-arm64> |
 | @esbuild/darwin-x64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/darwin-x64> |
 | @esbuild/freebsd-arm64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/freebsd-arm64> |
 | @esbuild/freebsd-x64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/freebsd-x64> |
@@ -330,7 +331,7 @@ is not part of the lockfile.
 | @esbuild/linux-ppc64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/linux-ppc64> |
 | @esbuild/linux-riscv64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/linux-riscv64> |
 | @esbuild/linux-s390x | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/linux-s390x> |
-| @esbuild/linux-x64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/linux-x64> |
+| @esbuild/linux-x64 | 0.27.4 | MIT | see license text | <https://github.com/evanw/esbuild> |
 | @esbuild/netbsd-arm64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/netbsd-arm64> |
 | @esbuild/netbsd-x64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/netbsd-x64> |
 | @esbuild/openbsd-arm64 | 0.27.4 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@esbuild/openbsd-arm64> |
@@ -362,7 +363,7 @@ is not part of the lockfile.
 | @rolldown/pluginutils | 1.0.0-rc.3 | MIT | Copyright (c) 2024-present VoidZero Inc. & Contributors | <https://rolldown.rs/> |
 | @rollup/rollup-android-arm-eabi | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-android-arm-eabi> |
 | @rollup/rollup-android-arm64 | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-android-arm64> |
-| @rollup/rollup-darwin-arm64 | 4.59.0 | MIT | Lukas Taegert-Atkinson | <https://rollupjs.org/> |
+| @rollup/rollup-darwin-arm64 | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-darwin-arm64> |
 | @rollup/rollup-darwin-x64 | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-darwin-x64> |
 | @rollup/rollup-freebsd-arm64 | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-freebsd-arm64> |
 | @rollup/rollup-freebsd-x64 | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-freebsd-x64> |
@@ -377,8 +378,8 @@ is not part of the lockfile.
 | @rollup/rollup-linux-riscv64-gnu | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-linux-riscv64-gnu> |
 | @rollup/rollup-linux-riscv64-musl | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-linux-riscv64-musl> |
 | @rollup/rollup-linux-s390x-gnu | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-linux-s390x-gnu> |
-| @rollup/rollup-linux-x64-gnu | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-linux-x64-gnu> |
-| @rollup/rollup-linux-x64-musl | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-linux-x64-musl> |
+| @rollup/rollup-linux-x64-gnu | 4.59.0 | MIT | Lukas Taegert-Atkinson | <https://rollupjs.org/> |
+| @rollup/rollup-linux-x64-musl | 4.59.0 | MIT | Lukas Taegert-Atkinson | <https://rollupjs.org/> |
 | @rollup/rollup-openbsd-x64 | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-openbsd-x64> |
 | @rollup/rollup-openharmony-arm64 | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-openharmony-arm64> |
 | @rollup/rollup-win32-arm64-msvc | 4.59.0 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@rollup/rollup-win32-arm64-msvc> |
@@ -389,14 +390,14 @@ is not part of the lockfile.
 | @tailwindcss/node | 4.2.1 | MIT | Copyright (c) Tailwind Labs, Inc. | <https://tailwindcss.com> |
 | @tailwindcss/oxide | 4.2.1 | MIT | Copyright (c) Tailwind Labs, Inc. | <https://github.com/tailwindlabs/tailwindcss> |
 | @tailwindcss/oxide-android-arm64 | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-android-arm64> |
-| @tailwindcss/oxide-darwin-arm64 | 4.2.1 | MIT | Copyright (c) Tailwind Labs, Inc. | <https://github.com/tailwindlabs/tailwindcss> |
+| @tailwindcss/oxide-darwin-arm64 | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-darwin-arm64> |
 | @tailwindcss/oxide-darwin-x64 | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-darwin-x64> |
 | @tailwindcss/oxide-freebsd-x64 | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-freebsd-x64> |
 | @tailwindcss/oxide-linux-arm-gnueabihf | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-linux-arm-gnueabihf> |
 | @tailwindcss/oxide-linux-arm64-gnu | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-linux-arm64-gnu> |
 | @tailwindcss/oxide-linux-arm64-musl | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-linux-arm64-musl> |
-| @tailwindcss/oxide-linux-x64-gnu | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-linux-x64-gnu> |
-| @tailwindcss/oxide-linux-x64-musl | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-linux-x64-musl> |
+| @tailwindcss/oxide-linux-x64-gnu | 4.2.1 | MIT | Copyright (c) Tailwind Labs, Inc. | <https://github.com/tailwindlabs/tailwindcss> |
+| @tailwindcss/oxide-linux-x64-musl | 4.2.1 | MIT | Copyright (c) Tailwind Labs, Inc. | <https://github.com/tailwindlabs/tailwindcss> |
 | @tailwindcss/oxide-wasm32-wasi | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-wasm32-wasi> |
 | @tailwindcss/oxide-win32-arm64-msvc | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-win32-arm64-msvc> |
 | @tailwindcss/oxide-win32-x64-msvc | 4.2.1 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/@tailwindcss/oxide-win32-x64-msvc> |
@@ -492,7 +493,7 @@ is not part of the lockfile.
 | find-up | 5.0.0 | MIT | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com) | <sindresorhus/find-up> |
 | flat-cache | 4.0.1 | MIT | Copyright (c) Roy Riojas and Jared Wray | <jaredwray/flat-cache> |
 | flatted | 3.4.2 | ISC | Copyright (c) 2018-2020, Andrea Giammarchi, @WebReflection | <https://github.com/WebReflection/flatted#readme> |
-| fsevents | 2.3.3 | MIT | Copyright (C) 2010-2020 by Philipp Dunkel, Ben Noordhuis, Elan Shankar, Paul Miller | <https://github.com/fsevents/fsevents> |
+| fsevents | 2.3.3 | MIT (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/fsevents> |
 | gensync | 1.0.0-beta.2 | MIT | Copyright 2018 Logan Smyth <loganfsmyth@gmail.com> | <https://github.com/loganfsmyth/gensync> |
 | glob-parent | 6.0.2 | ISC | Copyright (c) 2015, 2019 Elan Shanker, 2021 Blaine Bublitz <blaine.bublitz@gmail.com>, Eric Schoffstall <yo@contra.io> and other contributors | <gulpjs/glob-parent> |
 | **globals** | 14.0.0 | MIT | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com) | <sindresorhus/globals> |
@@ -519,14 +520,14 @@ is not part of the lockfile.
 | levn | 0.4.1 | MIT | Copyright (c) George Zahariev | <https://github.com/gkz/levn> |
 | lightningcss | 1.31.1 | MPL-2.0 | see license text | <https://github.com/parcel-bundler/lightningcss> |
 | lightningcss-android-arm64 | 1.31.1 | MPL-2.0 (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/lightningcss-android-arm64> |
-| lightningcss-darwin-arm64 | 1.31.1 | MPL-2.0 | see license text | <https://github.com/parcel-bundler/lightningcss> |
+| lightningcss-darwin-arm64 | 1.31.1 | MPL-2.0 (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/lightningcss-darwin-arm64> |
 | lightningcss-darwin-x64 | 1.31.1 | MPL-2.0 (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/lightningcss-darwin-x64> |
 | lightningcss-freebsd-x64 | 1.31.1 | MPL-2.0 (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/lightningcss-freebsd-x64> |
 | lightningcss-linux-arm-gnueabihf | 1.31.1 | MPL-2.0 (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/lightningcss-linux-arm-gnueabihf> |
 | lightningcss-linux-arm64-gnu | 1.31.1 | MPL-2.0 (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/lightningcss-linux-arm64-gnu> |
 | lightningcss-linux-arm64-musl | 1.31.1 | MPL-2.0 (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/lightningcss-linux-arm64-musl> |
-| lightningcss-linux-x64-gnu | 1.31.1 | MPL-2.0 (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/lightningcss-linux-x64-gnu> |
-| lightningcss-linux-x64-musl | 1.31.1 | MPL-2.0 (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/lightningcss-linux-x64-musl> |
+| lightningcss-linux-x64-gnu | 1.31.1 | MPL-2.0 | see license text | <https://github.com/parcel-bundler/lightningcss> |
+| lightningcss-linux-x64-musl | 1.31.1 | MPL-2.0 | see license text | <https://github.com/parcel-bundler/lightningcss> |
 | lightningcss-win32-arm64-msvc | 1.31.1 | MPL-2.0 (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/lightningcss-win32-arm64-msvc> |
 | lightningcss-win32-x64-msvc | 1.31.1 | MPL-2.0 (optional platform package, not installed here) | see license text | <https://www.npmjs.com/package/lightningcss-win32-x64-msvc> |
 | locate-path | 6.0.0 | MIT | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com) | <sindresorhus/locate-path> |

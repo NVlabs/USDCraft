@@ -132,7 +132,7 @@ def test_plain_display_logs_state_deduplicates_progress_and_omits_sensitive_fiel
     assert 'row=1/2 | row_id="swing" | status=generation_ready' in output
     assert 'record_id="rec_swing"' in output
     assert 'row=2/2 | row_id="lamp" | status=failed | error_type="RuntimeError"' in output
-    assert 'activity="completed" | total=2 | succeeded=1 | failed=1' in output
+    assert 'activity="completed" | total=2 | succeeded=1 | blocked=0 | failed=1' in output
     assert "do not print me" not in output
     assert "/secret/reference.png" not in output
     assert "tool secret" not in output
@@ -331,3 +331,16 @@ def test_batch_arm_labels_retain_stages_and_filter_private_fields(
         assert f'{label} Batch | activity="completed"' in output
     assert display._state.succeeded == 1
     assert display._state.slots[1].stage is None
+
+
+def test_plain_display_counts_a_refused_row_as_blocked() -> None:
+    stream = io.StringIO()
+    with ProviderBatchDisplay(stream=stream, force_plain=True) as display:
+        display(_event("batch_started", total=1, effective_concurrency=1))
+        display(_event("row_started", slot=1, row_index=1, row_id="sand"))
+        display(_event("row_finished", slot=1, row_index=1, row_id="sand", status="blocked"))
+        display(_event("batch_finished", total=1, succeeded=0, blocked=1, failed=0))
+
+    output = stream.getvalue()
+    assert 'row_id="sand" | status=blocked' in output
+    assert 'activity="completed" | total=1 | succeeded=0 | blocked=1 | failed=0' in output

@@ -1,4 +1,3 @@
-row_id,source_path,image_path,mesh_cleanup
-excavator,excavator/mesh.glb,excavator/photo.jpg,
-paper_cutter,paper_cutter/mesh.glb,paper_cutter/photo.jpg,
-cabinet,cabinet/mesh.glb,cabinet/photo.jpg,
+row_id,source_path,image_path,label,mesh_cleanup
+egg_carton,egg_carton/mesh.glb,egg_carton/photo.jpg,Egg carton,
+burger_bun,burger_bun/mesh.glb,burger_bun/photo.jpg,Burger bun,

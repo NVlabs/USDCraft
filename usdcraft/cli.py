@@ -93,6 +93,8 @@ def _print_reconstruction_approval(preflight: ReconstructionPreflight) -> None:
         print(f"label={json.dumps(request.label, ensure_ascii=False)}")
     if request.guidance is not None:
         print(f"guidance={json.dumps(request.guidance, ensure_ascii=False)}")
+    if request.photo_evidence_path is not None:
+        print("photo_evidence=" + json.dumps(str(request.photo_evidence_path), ensure_ascii=False))
     print(f"up_axis={request.up_axis or 'embedded_or_format_contract'}")
     print(f"front_axis={request.front_axis or 'unresolved_or_embedded'}")
     print(
@@ -189,9 +191,38 @@ def _single_run_failed(
     failure_label: str,
     failure_context: Callable[[BaseException], Any],
 ) -> int:
-    """Report one failed single-item run with the same keys on every arm."""
+    """Report one failed or refused single-item run with the same keys on every arm.
+
+    An Author refusal is its own outcome: ``status: blocked`` with the Author's summary as
+    ``blocked_reason`` and exit code ``BLOCKED_EXIT_CODE``; every other failure exits 1.
+    """
+
+    from usdcraft.pipeline.refusal import BLOCKED_EXIT_CODE, blocked_outcome
 
     context = failure_context(exc)
+    blocked = blocked_outcome(exc)
+    if blocked is not None:
+        outcome: dict[str, object] = {
+            "status": "blocked",
+            "pipeline": pipeline,
+            "provider": provider,
+            "blocked_reason": blocked.summary,
+        }
+        if context is not None:
+            outcome["run_id"] = context.run_id
+            outcome["workspace_dir"] = str(context.workspace_dir)
+        if blocked.refusal_path is not None:
+            outcome["refusal_path"] = str(blocked.refusal_path)
+        if args.json:
+            print(json.dumps(outcome, ensure_ascii=False))
+        else:
+            for key, value in outcome.items():
+                print(
+                    f"{key}={json.dumps(value, ensure_ascii=False)}"
+                    if key == "blocked_reason"
+                    else f"{key}={value}"
+                )
+        return BLOCKED_EXIT_CODE
     if args.json:
         payload: dict[str, object] = {
             "status": "failed",
@@ -253,6 +284,7 @@ def _run_generation(args: argparse.Namespace) -> int:
             reasoning=args.reasoning,
             label=args.label,
             keep_workspace=args.keep_workspace,
+            image_observation=args.image_observation,
         )
         if args.confirm_generation is None and not args.direct:
             if args.json:
@@ -288,23 +320,29 @@ def _reconstruction_harness_options(args: argparse.Namespace) -> dict:
     return options
 
 
-def _add_reconstruction_harness_arguments(
-    parser: argparse.ArgumentParser, *, provider: bool
-) -> None:
+def _add_image_observation_argument(parser: argparse.ArgumentParser) -> None:
+    """The advisory image-inventory switch, identical on every Generation and Reconstruction arm."""
+
     parser.add_argument(
         "--image-observation",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=False,
         help=(
-            "Run the independent advisory image inventory (default: on). "
-            "Disabling it still attaches the semantic image to the Author."
+            "Describe the image in a separate step before the agent starts (default: off). "
+            "The agent sees the image either way."
         ),
     )
+
+
+def _add_reconstruction_harness_arguments(
+    parser: argparse.ArgumentParser, *, provider: bool
+) -> None:
+    _add_image_observation_argument(parser)
     if provider:
         parser.add_argument(
             "--max-turns",
             type=int,
-            help="Provider Author turn budget, 1–200 (default: 80). The Codex arm has none.",
+            help="The agent's turn budget, 1–200 (default: 80). Codex runs have none.",
         )
 
 
@@ -315,11 +353,56 @@ def _add_mesh_cleanup_argument(parser: argparse.ArgumentParser) -> None:
         "--mesh-cleanup",
         action="store_true",
         help=(
-            "Run the optional Subject-Isolation Agent to drop mesh artifacts such as background, "
-            "scene dressing or detached flypoints. Default: skipped; every complete source "
-            "component is retained by an explicit Host declaration."
+            "First remove background, scene clutter and detached fragments from the mesh "
+            "(default: off; the whole mesh is kept)."
         ),
     )
+
+
+def _add_photo_evidence_argument(parser: argparse.ArgumentParser) -> None:
+    """The optional registered photo package, identical on both Reconstruction arms."""
+
+    parser.add_argument(
+        "--photo-evidence",
+        metavar="PHOTO_EVIDENCE_JSON",
+        help=(
+            "Optional registered photo package (photo_evidence.json: calibrated photo, object "
+            "mask and the source's pose in that camera). Adds a photo baseline and the photo "
+            "comparison tool to this run; without it the run is a plain Reconstruction."
+        ),
+    )
+
+
+def _run_recon_annotate_photo(args: argparse.Namespace) -> int:
+    from usdcraft.reconstruction.photo_evidence import (
+        PhotoEvidenceError,
+        annotate_photo_evidence,
+        load_photo_evidence,
+    )
+
+    try:
+        semantic = annotate_photo_evidence(Path(args.manifest))
+        evidence = load_photo_evidence(Path(args.manifest))
+    except PhotoEvidenceError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    assert evidence.detail is not None
+    print(
+        json.dumps(
+            {
+                "semantic_image": str(semantic),
+                "semantic_detail": str(evidence.detail.path),
+                "manifest": str(evidence.manifest_path),
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def _photo_evidence_option(args: argparse.Namespace) -> dict[str, Any]:
+    value = getattr(args, "photo_evidence", None)
+    return {"photo_evidence": Path(value)} if value else {}
 
 
 def _run_reconstruction(args: argparse.Namespace) -> int:
@@ -343,6 +426,7 @@ def _run_reconstruction(args: argparse.Namespace) -> int:
             prompt=args.prompt,
             mesh_cleanup=args.mesh_cleanup,
             **_reconstruction_harness_options(args),
+            **_photo_evidence_option(args),
             model=args.model,
             reasoning=args.reasoning,
             label=args.label,
@@ -409,6 +493,7 @@ def _run_reconstruction_provider(args: argparse.Namespace) -> int:
                 mesh_cleanup=args.mesh_cleanup,
                 **_reconstruction_harness_options(args),
                 **_api_style_option(args),
+                **_photo_evidence_option(args),
                 progress=display,
             )
     except Exception as exc:
@@ -447,6 +532,7 @@ def _run_generation_provider(args: argparse.Namespace) -> int:
                 timeout_seconds=args.timeout,
                 label=args.label,
                 keep_workspace=args.keep_workspace,
+                image_observation=args.image_observation,
                 **_api_style_option(args),
                 progress=display,
             )
@@ -501,6 +587,10 @@ def _print_batch_rows(rows: list[dict[str, object]]) -> None:
             line += f" workspace_dir={row['workspace_dir']}"
         if row.get("warnings"):
             line += f" warnings={json.dumps(list(cast('list[object]', row['warnings'])), ensure_ascii=False)}"
+        if row.get("blocked_reason") is not None:
+            line += f" blocked_reason={json.dumps(row['blocked_reason'], ensure_ascii=False)}"
+        if row.get("refusal_path") is not None:
+            line += f" refusal_path={row['refusal_path']}"
         if row.get("error") is not None:
             line += f" error={json.dumps(row['error'], ensure_ascii=False)}"
         print(line)
@@ -558,6 +648,7 @@ def _run_provider_batch(
             print(f"total={payload['total']}")
             print(f"completed={payload['completed']}")
             print(f"succeeded={payload['succeeded']}")
+            print(f"blocked={payload['blocked']}")
             print(f"failed={payload['failed']}")
             _print_batch_rows(payload["rows"])
             print(
@@ -594,9 +685,14 @@ def _run_provider_batch(
         print(f"csv={payload['csv_path']}")
         print(f"total={payload['total']}")
         print(f"succeeded={payload['succeeded']}")
+        print(f"blocked={payload['blocked']}")
         print(f"failed={payload['failed']}")
         _print_batch_rows(payload["rows"])
-    return 0 if payload["failed"] == 0 else 1
+    from usdcraft.pipeline.refusal import BLOCKED_EXIT_CODE
+
+    if payload["failed"]:
+        return 1
+    return BLOCKED_EXIT_CODE if payload["blocked"] else 0
 
 
 def _batch_run_timeout(args: argparse.Namespace) -> float | None:
@@ -745,6 +841,8 @@ def _run_compile(args: argparse.Namespace) -> int:
     print(f"asset_usda={artifacts.asset_usda_path}")
     print(f"usdz={artifacts.usdz_path}")
     print(f"report={artifacts.report_path}")
+    for warning in artifacts.warnings:
+        print(f"warning={warning}")
     return 0
 
 
@@ -808,6 +906,12 @@ def _run_recon_author_feedback(args: argparse.Namespace) -> int:
                 out_dir=Path(args.output),
                 bounds=args.bounds,
                 max_points=args.max_points,
+            )
+        elif args.command == "recon-compare-photo":
+            from usdcraft.reconstruction.photo_evidence import compare_photo
+
+            result = compare_photo(
+                Path(args.photo_evidence), Path(args.asset_dir), out_dir=Path(args.output)
             )
         elif args.command == "recon-compare-part":
             from usdcraft.reconstruction.part_comparison import compare_part
@@ -882,7 +986,11 @@ def _run_rematerialize(args: argparse.Namespace) -> int:
     print(f"transaction_id={result.transaction_id}")
     print(f"recovered={'true' if result.recovered else 'false'}")
     print(f"cleanup_pending={'true' if result.cleanup_pending else 'false'}")
-    for warning in result.warnings:
+    # The training annotations are derived from the materialization: refresh them with it.
+    from usdcraft.training.record import annotate_promoted_record
+
+    warnings = [*result.warnings, *annotate_promoted_record(root, result.record_id)]
+    for warning in warnings:
         print(f"warning={warning}")
     return 0
 
@@ -934,6 +1042,35 @@ def _run_generation_validate(args: argparse.Namespace) -> int:
     return _run_record_validate(args, pipeline="generation")
 
 
+def _run_training_annotate(args: argparse.Namespace) -> int:
+    from usdcraft.training.annotate import annotate_asset
+    from usdcraft.training.targets import resolve_target
+
+    root = _repo_root(args.repo_root)
+    output = Path(args.output).expanduser().resolve() if args.output else None
+    failed = 0
+    for value in args.targets:
+        try:
+            target = resolve_target(value, repo_root=root, output=output)
+            result = annotate_asset(
+                target.usd_path,
+                target.output_dir,
+                record_id=target.record_id,
+                preview=not args.no_preview,
+            )
+        except Exception as exc:
+            failed += 1
+            print(f"target={value} status=failed error={type(exc).__name__}: {exc}")
+            continue
+        print(f"target={target.label} status=success interactions={result.interaction_count}")
+        print(f"  annotations={result.annotations_path}")
+        if result.preview_path is not None:
+            print(f"  preview={result.preview_path}")
+        for warning in result.warnings:
+            print(f"  warning={warning}")
+    return 1 if failed else 0
+
+
 def _viewer_web_root(root: Path) -> Path:
     import viewer
 
@@ -976,6 +1113,8 @@ def _run_viewer(args: argparse.Namespace) -> int:
         return 1
     os.environ["USDCRAFT_REPO_ROOT"] = str(root)
     os.environ["USDCRAFT_VIEWER_READ_ONLY"] = "1" if args.read_only else "0"
+    if args.engine_python:
+        os.environ["USDCRAFT_ENGINE_PYTHON"] = str(Path(args.engine_python).expanduser())
     # The Viewer rejects requests whose Host header is not a loopback name or the bound address.
     extra_hosts = [
         host.strip()
@@ -987,6 +1126,76 @@ def _run_viewer(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_eval(args: argparse.Namespace) -> int:
+    """``usdcraft eval``: the action tests of one record or USD (PhysX)."""
+    from datetime import UTC, datetime
+
+    from storage.identifiers import validate_record_id
+    from storage.repo import StorageRepo
+    from usdcraft.simulation.engine import ENGINE_PYTHON_ENV, resolve_engine_python
+    from usdcraft.simulation.eval.run import main as eval_main
+
+    engine = resolve_engine_python(args.engine_python, _repo_root(args.repo_root))
+    if engine is None:
+        print(
+            "No Isaac Sim 6.2.0 / Isaac Lab environment: install it as usdcraft-isaac-env in the "
+            f"repository root (see AGENTS.md), or pass --engine-python or set ${ENGINE_PYTHON_ENV}.",
+            file=sys.stderr,
+        )
+        return 2
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+    if args.record:
+        try:
+            validate_record_id(args.record)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        layout = StorageRepo(_repo_root(args.repo_root)).layout
+        usd = layout.record_materialization_dir(args.record) / "isaac" / "asset.usda"
+        name = args.record
+        default_output = layout.cache_root / "record_evals" / args.record / stamp
+    else:
+        usd = Path(args.usd).expanduser().resolve()
+        name = usd.parent.parent.name if usd.parent.name == "isaac" else usd.stem
+        default_output = Path.cwd() / f"eval_{name}_{stamp}"
+    if not usd.is_file():
+        print(
+            f"No PhysX asset at {usd}; compile or rematerialize the record first.", file=sys.stderr
+        )
+        return 2
+    output = Path(args.output).expanduser() if args.output else default_output
+    argv = [
+        "--engine-python",
+        str(engine),
+        "--backend",
+        "physx",
+        "--usd",
+        str(usd),
+        "--name",
+        name,
+        "--output",
+        str(output),
+        "--gt",
+        "declared",
+        "--reuse-kit",
+        "--video",
+        args.video,
+        "--startup-timeout",
+        "180",
+    ]
+    # Without --probe the asset's declared test plan runs (drop, pick and its listed tests).
+    for probe in args.probe or []:
+        argv += ["--probe", probe]
+    for probe in args.skip_probe:
+        argv += ["--skip-probe", probe]
+    if args.max_repeats is not None:
+        argv += ["--max-repeats", str(args.max_repeats)]
+    if args.target:
+        argv += ["--target", args.target]
+    print(f"output={output}")
+    return int(eval_main(argv))
+
+
 _REPO_ROOT_HELP = "USDCraft repository root (default: the current directory); its .env is loaded."
 _JSON_HELP = "Print one machine-readable JSON object instead of key=value lines."
 _KEEP_WORKSPACE_HELP = (
@@ -994,7 +1203,7 @@ _KEEP_WORKSPACE_HELP = (
     "a failed run always keeps it."
 )
 _REASONING_HELP = (
-    "Provider (NVIDIA or OpenAI API) reasoning effort{scope}: typical values low (default), medium, high, xhigh; other "
+    "Reasoning effort{scope}: typical values low (default), medium, high, xhigh; other "
     "values are passed verbatim. Use provider-default to omit the reasoning field for models that "
     "reject an explicit effort."
 )
@@ -1021,16 +1230,15 @@ def _add_output_arguments(parser: argparse.ArgumentParser) -> None:
 def _add_provider_runtime_arguments(parser: argparse.ArgumentParser, *, scope: str) -> None:
     """The Provider runtime overrides shared by every direct-execution Provider command."""
 
-    parser.add_argument("--model", help=f"Provider (NVIDIA or OpenAI API) model override{scope}.")
+    parser.add_argument("--model", help=f"Model{scope} (default: from .env).")
     parser.add_argument("--reasoning", help=_REASONING_HELP.format(scope=scope))
     parser.add_argument(
         "--timeout",
         type=float,
         default=None,
         help=(
-            "Deadline in seconds for each Provider HTTP request, i.e. one model turn "
-            "(default: 900). It is not a run clock: a timed-out request is retried from scratch, "
-            "so keep it above the longest model turn."
+            "Deadline in seconds for each model request (default: 900); a request that times out "
+            "is retried, so keep it above the longest model turn."
         ),
     )
 
@@ -1041,7 +1249,7 @@ def _add_api_style_argument(parser: argparse.ArgumentParser, *, batch: bool = Fa
         choices=("responses", "chat-completions"),
         default="responses",
         help=(
-            "Provider wire protocol for the Author and image observation (default: responses)"
+            "API style of the model endpoint (default: responses)"
             + ("; a CSV api_style cell overrides it per row." if batch else ".")
         ),
     )
@@ -1168,7 +1376,7 @@ def _add_camera_arguments(parser: argparse.ArgumentParser, *, joints: bool) -> N
 
 
 class _Parser(argparse.ArgumentParser):
-    """Require exact long options so an unknown flag cannot silently match a longer one."""
+    """Require exact long options so a removed flag cannot silently match a longer one."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         kwargs.setdefault("allow_abbrev", False)
@@ -1197,7 +1405,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     generation = sub.add_parser(
         "generation",
-        help="Create one new asset directly with the Provider (NVIDIA or OpenAI API).",
+        help="Generate one asset through the model API (API key); starts right away.",
     )
     generation.add_argument(
         "prompt",
@@ -1213,9 +1421,10 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_provider_runtime_arguments(generation, scope="")
     _add_api_style_argument(generation)
+    _add_image_observation_argument(generation)
     generation.add_argument(
         "--label",
-        help="Optional concise object name used for the canonical record.",
+        help="Display name of the record.",
     )
     _add_output_arguments(generation)
     generation.set_defaults(func=_run_generation_provider)
@@ -1223,9 +1432,8 @@ def _build_parser() -> argparse.ArgumentParser:
     generation_codex = sub.add_parser(
         "generation-codex",
         help=(
-            "Codex Generation arm (--direct, or zero-write preflight followed by "
-            "--confirm-generation); creates one canonical record from text and/or one "
-            "inspiration image."
+            "Generate one asset with Codex from text and/or one image: first prints a summary "
+            "and fingerprint to confirm with --confirm-generation, or starts with --direct."
         ),
     )
     generation_codex.add_argument(
@@ -1237,6 +1445,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     generation_codex.add_argument("--image", help="Optional inspiration image; never ground truth.")
+    _add_image_observation_argument(generation_codex)
     generation_codex.add_argument(
         "--model",
         help=(
@@ -1251,7 +1460,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     generation_codex.add_argument(
         "--label",
-        help="Optional concise object name used for the canonical record.",
+        help="Display name of the record.",
     )
     _add_repo_root_argument(generation_codex)
     _add_keep_workspace_argument(generation_codex)
@@ -1259,25 +1468,25 @@ def _build_parser() -> argparse.ArgumentParser:
     generation_authorization.add_argument(
         "--direct",
         action="store_true",
-        help="Execute immediately after input validation, without the preflight/confirmation exchange.",
+        help="Start right away, without the summary and confirmation step.",
     )
     generation_authorization.add_argument(
         "--confirm-generation",
         metavar="FINGERPRINT",
-        help="Execute only when FINGERPRINT exactly matches the current zero-write preflight.",
+        help="Start the run whose summary printed this FINGERPRINT.",
     )
     generation_codex.add_argument("--json", action="store_true", help=_JSON_HELP)
     generation_codex.set_defaults(func=_run_generation)
 
     generation_batch = sub.add_parser(
         "generation-batch",
-        help="Directly generate CSV rows with the Provider (NVIDIA or OpenAI API).",
+        help="Generate the rows of a CSV through the model API.",
     )
     generation_batch.add_argument(
         "csv",
         help=(
-            "CSV with row_id, prompt, image_path; optional label, api_style and paired "
-            "model/reasoning overrides. Unknown columns are rejected."
+            "CSV with row_id, prompt, image_path; optional label, image_observation, api_style "
+            "and paired model/reasoning overrides. Unknown columns are rejected."
         ),
     )
     _add_batch_arguments(
@@ -1288,7 +1497,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     generation_codex_batch = sub.add_parser(
         "generation-codex-batch",
-        help="Directly generate CSV rows with Codex; no fingerprint confirmation exchange.",
+        help="Generate the rows of a CSV with Codex, without confirmation.",
     )
     generation_codex_batch.add_argument(
         "csv",
@@ -1303,49 +1512,46 @@ def _build_parser() -> argparse.ArgumentParser:
     reconstruction = sub.add_parser(
         "reconstruction",
         help=(
-            "Reconstruct one declared source instance directly with the Provider "
-            "(NVIDIA or OpenAI API)."
+            "Reconstruct one object from a mesh and a photo through the model API (API key); "
+            "starts right away."
         ),
     )
     reconstruction.add_argument("source", help="Source mesh, USD scene, or point cloud.")
     reconstruction.add_argument(
         "--image",
         required=True,
-        help="The one semantic image of the subject being reconstructed.",
+        help="A photo of the object being reconstructed.",
     )
     _add_source_frame_arguments(reconstruction)
     _add_reconstruction_harness_arguments(reconstruction, provider=True)
     _add_mesh_cleanup_argument(reconstruction)
     reconstruction.add_argument(
         "--prompt",
-        help=(
-            "Optional request text: what to reconstruct. Default: a fixed sentence naming the "
-            "primary subject shown in the semantic image and source mesh."
-        ),
+        help=("What to reconstruct (default: the main object shown in the photo and the mesh)."),
     )
     reconstruction.add_argument(
         "--guidance",
-        help="Optional user-authored reconstruction guidance bound into the request.",
+        help="Your own notes for the agent.",
     )
+    _add_photo_evidence_argument(reconstruction)
     _add_provider_runtime_arguments(reconstruction, scope="")
     _add_api_style_argument(reconstruction)
-    reconstruction.add_argument("--label", help="Optional concise canonical display name.")
+    reconstruction.add_argument("--label", help="Display name of the record.")
     _add_output_arguments(reconstruction)
     reconstruction.set_defaults(func=_run_reconstruction_provider)
 
     reconstruction_codex = sub.add_parser(
         "reconstruction-codex",
         help=(
-            "Codex Reconstruction arm (--direct, or zero-write preflight followed by "
-            "--confirm-reconstruction); creates one canonical record from one source mesh and one "
-            "semantic image."
+            "Reconstruct one object from a mesh and a photo with Codex: first prints a summary "
+            "and fingerprint to confirm with --confirm-reconstruction, or starts with --direct."
         ),
     )
     reconstruction_codex.add_argument("source", help="User-supplied source mesh/USD/point cloud.")
     reconstruction_codex.add_argument(
         "--image",
         required=True,
-        help="The one semantic image of the subject being reconstructed.",
+        help="A photo of the object being reconstructed.",
     )
     _add_source_frame_arguments(reconstruction_codex)
     _add_reconstruction_harness_arguments(reconstruction_codex, provider=False)
@@ -1358,11 +1564,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     reconstruction_codex.add_argument(
         "--guidance",
-        help=(
-            "Optional user-authored reconstruction guidance, included in the approval "
-            "fingerprint; no coordinator patch is added later."
-        ),
+        help=("Your own notes for the agent."),
     )
+    _add_photo_evidence_argument(reconstruction_codex)
     _add_mesh_cleanup_argument(reconstruction_codex)
     reconstruction_codex.add_argument(
         "--model",
@@ -1375,32 +1579,32 @@ def _build_parser() -> argparse.ArgumentParser:
         "--reasoning",
         help="Explicit Codex reasoning effort. Must be paired with --model.",
     )
-    reconstruction_codex.add_argument("--label", help="Optional concise canonical display name.")
+    reconstruction_codex.add_argument("--label", help="Display name of the record.")
     _add_repo_root_argument(reconstruction_codex)
     _add_keep_workspace_argument(reconstruction_codex)
     reconstruction_authorization = reconstruction_codex.add_mutually_exclusive_group()
     reconstruction_authorization.add_argument(
         "--direct",
         action="store_true",
-        help="Execute immediately after input validation, without the preflight/confirmation exchange.",
+        help="Start right away, without the summary and confirmation step.",
     )
     reconstruction_authorization.add_argument(
         "--confirm-reconstruction",
         metavar="FINGERPRINT",
-        help="Execute only when FINGERPRINT exactly matches the current zero-write preflight.",
+        help="Start the run whose summary printed this FINGERPRINT.",
     )
     reconstruction_codex.add_argument("--json", action="store_true", help=_JSON_HELP)
     reconstruction_codex.set_defaults(func=_run_reconstruction)
 
     reconstruction_batch = sub.add_parser(
         "reconstruction-batch",
-        help="Directly reconstruct CSV rows with the Provider (NVIDIA or OpenAI API).",
+        help="Reconstruct the rows of a CSV through the model API.",
     )
     reconstruction_batch.add_argument(
         "csv",
         help=(
-            "CSV with row_id, source_path, image_path; optional prompt, guidance, label, "
-            "mesh_cleanup, image_observation, max_turns, api_style, frame columns "
+            "CSV with row_id, source_path, image_path; optional prompt, guidance, photo_evidence, "
+            "label, mesh_cleanup, image_observation, max_turns, api_style, frame columns "
             "and paired model/reasoning overrides."
         ),
     )
@@ -1412,7 +1616,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     codex_batch = sub.add_parser(
         "reconstruction-codex-batch",
-        help="Directly reconstruct CSV rows with Codex; no fingerprint confirmation exchange.",
+        help="Reconstruct the rows of a CSV with Codex, without confirmation.",
     )
     codex_batch.add_argument(
         "csv",
@@ -1425,7 +1629,9 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_codex_batch_arguments(codex_batch)
     codex_batch.set_defaults(func=_run_reconstruction_codex_batch)
 
-    compile_one = sub.add_parser("compile", help="Strictly compile one trusted model.py.")
+    compile_one = sub.add_parser(
+        "compile", help="Compile one model.py and export URDF, USD and USDZ."
+    )
     compile_one.add_argument("model", help="Path of the model.py to compile.")
     compile_one.add_argument(
         "--output", required=True, help="Directory that receives the compiled asset files."
@@ -1447,7 +1653,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     check_one = sub.add_parser(
         "check",
-        help="Run trusted model.py authoring tests and diagnostics without promotion.",
+        help="Run a model.py's own tests and checks without exporting it.",
     )
     check_one.add_argument("model", help="Path of the model.py to check.")
     _add_repo_root_argument(check_one)
@@ -1456,8 +1662,8 @@ def _build_parser() -> argparse.ArgumentParser:
     recon_check_axial = sub.add_parser(
         "recon-check-axial",
         help=(
-            "Authoring-only AXIAL re-encode feedback for one compiled Reconstruction "
-            "candidate; advisory only, it never blocks a record."
+            "Used by the agent during a run: compare the current model's shape with the source "
+            "mesh."
         ),
     )
     recon_check_axial.add_argument("axial", help="The run's AXIAL text file (inputs/axial.txt).")
@@ -1479,7 +1685,8 @@ def _build_parser() -> argparse.ArgumentParser:
     recon_check_axial.set_defaults(func=_run_recon_check_axial)
 
     mesh_query = sub.add_parser(
-        "recon-measure-mesh", help="Query frozen mesh regions for the Author."
+        "recon-measure-mesh",
+        help="Used by the agent during a run: measure regions of the source mesh.",
     )
     mesh_query.add_argument("source", help="The frozen source mesh (inputs/source_mesh.usdc).")
     mesh_query.add_argument(
@@ -1502,7 +1709,7 @@ def _build_parser() -> argparse.ArgumentParser:
     mesh_query.set_defaults(func=_run_recon_author_feedback)
     part_query = sub.add_parser(
         "recon-compare-part",
-        help="Compare a named candidate part against a selected source region.",
+        help="Used by the agent during a run: compare a part with a source mesh region.",
     )
     part_query.add_argument("source", help="The frozen source mesh (inputs/source_mesh.usdc).")
     part_query.add_argument("asset_dir", help="The compiled candidate directory (build).")
@@ -1523,24 +1730,59 @@ def _build_parser() -> argparse.ArgumentParser:
         "--bounds", nargs=6, type=float, required=True, metavar=bounds_metavar, help=bounds_help
     )
     part_query.set_defaults(func=_run_recon_author_feedback)
+    photo_query = sub.add_parser(
+        "recon-compare-photo",
+        help="Compare the compiled candidate with the registered photo of the object.",
+    )
+    photo_query.add_argument(
+        "photo_evidence", help="The run's staged photo evidence (inputs/photo_evidence)."
+    )
+    photo_query.add_argument("asset_dir", help="The compiled candidate directory (build).")
+    photo_query.add_argument(
+        "--output", required=True, help="New directory that receives the comparison files."
+    )
+    photo_query.set_defaults(func=_run_recon_author_feedback)
+    photo_annotate = sub.add_parser(
+        "recon-annotate-photo",
+        help=(
+            "Draw a photo evidence package's semantic image (the whole photo with the target "
+            "outlined) and its close-up, and declare both in photo_evidence.json."
+        ),
+    )
+    photo_annotate.add_argument("manifest", help="The package's photo_evidence.json.")
+    photo_annotate.set_defaults(func=_run_recon_annotate_photo)
     generation_view = sub.add_parser(
-        "generation-render", help="Render a compiled Generation candidate during authoring."
+        "generation-render", help="Used by the agent during a run: render the current model."
     )
     generation_view.add_argument("asset_dir", help="The compiled candidate directory (build).")
     _add_camera_arguments(generation_view, joints=True)
+    generation_view.add_argument(
+        "--mode",
+        choices=["material", "shape", "parts"],
+        default="material",
+        help="material: authored appearance; shape: matte clay; parts: one flat colour per part.",
+    )
+    generation_view.add_argument(
+        "--sheet",
+        action="store_true",
+        help="Add front, side and top views to the requested view in one 2x2 image.",
+    )
+    generation_view.add_argument(
+        "--focus", default=None, help="Frame only this part or visual (by name)."
+    )
     from usdcraft.generation.candidate_render import run_render_cli
 
     generation_view.set_defaults(func=run_render_cli)
 
     candidate_view = sub.add_parser(
-        "recon-render", help="Render a compiled Reconstruction candidate."
+        "recon-render", help="Used by the agent during a run: render the current model."
     )
     candidate_view.add_argument("asset_dir", help="The compiled candidate directory (build).")
     _add_camera_arguments(candidate_view, joints=True)
     candidate_view.set_defaults(func=_run_recon_author_feedback)
 
     source_view = sub.add_parser(
-        "recon-render-source", help="Render the frozen source mesh at an Author-selected camera."
+        "recon-render-source", help="Used by the agent during a run: render the source mesh."
     )
     source_view.add_argument(
         "asset_dir", help="The run's staged source render input (inputs/source_render)."
@@ -1551,8 +1793,8 @@ def _build_parser() -> argparse.ArgumentParser:
     recon_measure_face = sub.add_parser(
         "recon-measure-face",
         help=(
-            "Authoring-only per-face AXIAL readings (FACE_FEATURES protrusions, FACE_OPENINGS, "
-            "optional body islands of a z band) for the Codex Reconstruction Author."
+            "Used by the agent during a run: read the protrusions and openings of the source "
+            "mesh's faces."
         ),
     )
     recon_measure_face.add_argument("axial", help="The run's AXIAL text file (inputs/axial.txt).")
@@ -1573,10 +1815,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     reconstruction_validate = sub.add_parser(
         "reconstruction-validate",
-        help=(
-            "User-invoked full canonical contract check of one or all Reconstruction records; "
-            "the Viewer record list never runs this automatically."
-        ),
+        help=("Check one or all stored Reconstruction records and their exported files."),
     )
     reconstruction_validate.add_argument(
         "record_id",
@@ -1594,10 +1833,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     generation_validate = sub.add_parser(
         "generation-validate",
-        help=(
-            "User-invoked full canonical contract check of one or all Generation records; "
-            "the Viewer record list never runs this automatically."
-        ),
+        help=("Check one or all stored Generation records and their exported files."),
     )
     generation_validate.add_argument(
         "record_id",
@@ -1615,12 +1851,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     rematerialize = sub.add_parser(
         "rematerialize",
-        help=(
-            "User-invoked offline rebuild of one current Generation materialization; "
-            "Viewer never runs this command."
-        ),
+        help=("Recompile a record's model.py and replace its exported files."),
     )
-    rematerialize.add_argument("record_id", help="The Generation record to rebuild.")
+    rematerialize.add_argument(
+        "record_id", help="The Generation or Reconstruction record to rebuild."
+    )
     _add_repo_root_argument(rematerialize)
     rematerialize.add_argument(
         "--render",
@@ -1629,9 +1864,81 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     rematerialize.set_defaults(func=_run_rematerialize)
 
+    training_annotate = sub.add_parser(
+        "training-annotate",
+        help=(
+            "Write training-ready annotations (declared interactions as end-effector poses, "
+            "motions and joint targets; rest poses) for records, compile outputs "
+            "or USD files."
+        ),
+    )
+    training_annotate.add_argument(
+        "targets",
+        nargs="+",
+        help="Record ids, compile output directories (with isaac/model.usdc) or USD files.",
+    )
+    _add_repo_root_argument(training_annotate)
+    training_annotate.add_argument(
+        "--output",
+        help=(
+            "Parent folder for one output folder per target (default: "
+            "data/cache/record_training/<record-id>, <build>/training or <file>_training)."
+        ),
+    )
+    training_annotate.add_argument(
+        "--no-preview", action="store_true", help="Skip the interaction preview USD overlay."
+    )
+    training_annotate.set_defaults(func=_run_training_annotate)
+
+    eval_one = sub.add_parser(
+        "eval",
+        help=(
+            "Run the action tests on one record or USD in PhysX: drop, pick and the tests the "
+            "asset's model.action_tests plan lists (without a plan, the daily actions its "
+            "interactions imply), each judged for divergence, penetration and its expected "
+            "response."
+        ),
+    )
+    _add_repo_root_argument(eval_one)
+    eval_target = eval_one.add_mutually_exclusive_group(required=True)
+    eval_target.add_argument("--record", help="Record id; tests its exported isaac/asset.usda.")
+    eval_target.add_argument("--usd", help="A compiled isaac/asset.usda (e.g. from compile).")
+    eval_one.add_argument(
+        "--probe",
+        action="append",
+        help="Test to run instead of the asset's plan; repeat it. 'applicable' runs the "
+        "type-based set: every test the asset's body models fit, beside its declared actions.",
+    )
+    eval_one.add_argument(
+        "--skip-probe", action="append", default=[], help="Test to leave out; repeat it."
+    )
+    eval_one.add_argument(
+        "--target", help="pick grip target (default: the asset's declared pick, else auto)."
+    )
+    eval_one.add_argument(
+        "--max-repeats", type=int, help="Run at most this many repeats of each test."
+    )
+    eval_one.add_argument(
+        "--video",
+        choices=["first", "all", "problems", "none"],
+        default="problems",
+        help="Which runs get a video (default: problems, the runs that failed or were flagged).",
+    )
+    eval_one.add_argument(
+        "--engine-python",
+        help="Python of an Isaac Sim 6.2.0 / Isaac Lab environment (default: "
+        "$USDCRAFT_ENGINE_PYTHON, else usdcraft-isaac-env/venv in the repository root).",
+    )
+    eval_one.add_argument(
+        "--output",
+        help="New or empty directory (default: data/cache/record_evals/<record>/<time> for a "
+        "record, ./eval_<name>_<time> for a USD).",
+    )
+    eval_one.set_defaults(func=_run_eval)
+
     viewer = sub.add_parser(
         "viewer",
-        help="Build and serve the local Viewer (its only writes are rating and confirmed deletion).",
+        help="Serve the local viewer for browsing records.",
     )
     _add_repo_root_argument(viewer)
     viewer.add_argument(
@@ -1651,6 +1958,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Serve a review copy: star rating and record deletion answer 403 and their controls "
             "are hidden; every read-only projection stays available."
+        ),
+    )
+    viewer.add_argument(
+        "--engine-python",
+        help=(
+            "Python of an Isaac Sim 6.2.0 / Isaac Lab environment (default: "
+            "$USDCRAFT_ENGINE_PYTHON, else usdcraft-isaac-env/venv in the repository root). "
+            "Lets the Viewer run PhysX simulations of a record "
+            "and store their playback under data/cache/record_simulations/; refused with "
+            "--read-only. Stored simulations play back without it."
         ),
     )
     viewer.set_defaults(func=_run_viewer)

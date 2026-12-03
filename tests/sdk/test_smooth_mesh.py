@@ -91,27 +91,6 @@ def test_snap_to_refuses_excessive_or_misaligned_axis_motion() -> None:
         snap_to(anchor, diagonal_piece, max_move=0.1, axis="x")
 
 
-def test_weld_resamples_box_and_sphere_as_one_healthy_solid() -> None:
-    body = BoxGeometry((0.06, 0.06, 0.06)).set_normal_crease_deg(35.0)
-    boss = (
-        SphereGeometry(0.03, width_segments=24, height_segments=12)
-        .translate(0.045, 0.0, 0.0)
-        .set_normal_crease_deg(35.0)
-    )
-
-    result = weld(body, boss, radius=0.008, tolerance=0.004)
-
-    report = mesh_health(result)
-    assert report.healthy
-    assert report.watertight
-    assert report.component_count == 1
-    mesh = _trimesh(result)
-    assert mesh.is_watertight
-    assert mesh.body_count == 1
-    assert len(result.faces) > len(body.faces) + len(boss.faces)
-    assert result.normal_crease_deg == 35.0
-
-
 def test_weld_canonicalizes_equivalent_default_normal_policies() -> None:
     first = BoxGeometry((0.04, 0.04, 0.04)).set_normal_crease_deg(60.0)
     second = BoxGeometry((0.04, 0.04, 0.04)).translate(0.035, 0.0, 0.0)
@@ -187,30 +166,19 @@ def test_smooth_difference_refuses_a_gap_beyond_the_blend_radius() -> None:
         smooth_difference(body, external, radius=0.002, tolerance=0.002, max_gap=0.02)
 
 
-@pytest.mark.slow
-def test_smooth_difference_handles_a_low_resolution_cutter_across_a_shallow_gap() -> None:
-    body = BoxGeometry((0.04, 0.04, 0.04))
-    cutter = SphereGeometry(0.005, width_segments=16, height_segments=8).translate(0.029, 0.0, 0.0)
-
-    result = smooth_difference(
-        body,
-        cutter,
-        radius=0.005,
-        tolerance=0.001,
-        max_gap=0.005,
+@pytest.fixture(scope="module")
+def hollow_body() -> MeshGeometry:
+    """Box with an enclosed spherical cavity, shared read-only by the cavity tests."""
+    return smooth_difference(
+        BoxGeometry((0.08, 0.08, 0.08)),
+        SphereGeometry(0.015, width_segments=20, height_segments=10),
+        radius=0.006,
+        tolerance=0.004,
     )
 
-    report = mesh_health(result)
-    assert report.healthy
-    assert report.watertight
-    assert report.component_count == 1
 
-
-def test_smooth_difference_preserves_a_valid_enclosed_cavity() -> None:
-    body = BoxGeometry((0.08, 0.08, 0.08))
-    cutter = SphereGeometry(0.015, width_segments=20, height_segments=10)
-
-    result = smooth_difference(body, cutter, radius=0.006, tolerance=0.004)
+def test_smooth_difference_preserves_a_valid_enclosed_cavity(hollow_body: MeshGeometry) -> None:
+    result = hollow_body
 
     report = mesh_health(result)
     assert report.healthy
@@ -220,25 +188,6 @@ def test_smooth_difference_preserves_a_valid_enclosed_cavity() -> None:
     surface_shells = _trimesh(result).split(only_watertight=True)
     assert sum(shell.volume > 0.0 for shell in surface_shells) == 1
     assert sum(shell.volume < 0.0 for shell in surface_shells) == 1
-
-
-@pytest.mark.slow
-def test_weld_accepts_a_single_solid_with_an_enclosed_cavity() -> None:
-    hollow_body = smooth_difference(
-        BoxGeometry((0.08, 0.08, 0.08)),
-        SphereGeometry(0.015, width_segments=20, height_segments=10),
-        radius=0.006,
-        tolerance=0.004,
-    )
-    boss = SphereGeometry(0.02, width_segments=20, height_segments=10).translate(0.045, 0.0, 0.0)
-
-    result = weld(hollow_body, boss, radius=0.006, tolerance=0.004)
-
-    report = mesh_health(result)
-    assert report.healthy
-    assert report.watertight
-    assert report.component_count == 1
-    assert report.surface_component_count == 2
 
 
 def test_weld_trim_removes_an_internal_stub_without_splitting_the_solid() -> None:

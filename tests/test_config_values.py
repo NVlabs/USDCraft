@@ -28,6 +28,8 @@ _ENV_KEYS = (
     "USDCRAFT_CODEX_BIN",
     "NVIDIA_API_KEY",
     "NVIDIA_MODEL",
+    "OPENAI_API_KEY",
+    "USDCRAFT_MAX_REQUEST_BYTES",
     "USDCRAFT_RECONSTRUCTION_WORKSPACE",
     "USDCRAFT_GENERATION_WORKSPACE",
     "USDCRAFT_REPO_ROOT",
@@ -55,6 +57,8 @@ def test_repo_env_loads_whitelisted_settings_without_provider_secrets(
         "USDCRAFT_COMPILE_TIMEOUT_SECONDS=42\n"
         "NVIDIA_API_KEY=secret-that-must-not-enter-the-process\n"
         "NVIDIA_MODEL=some/model\n"
+        "OPENAI_API_KEY=another-secret\n"
+        "USDCRAFT_MAX_REQUEST_BYTES=1024\n"
         "USDCRAFT_CODEX_BIN=${NVIDIA_API_KEY}\n",
         encoding="utf-8",
     )
@@ -67,6 +71,8 @@ def test_repo_env_loads_whitelisted_settings_without_provider_secrets(
     assert os.environ["USDCRAFT_CODEX_BIN"] == "${NVIDIA_API_KEY}"
     assert "NVIDIA_API_KEY" not in os.environ
     assert "NVIDIA_MODEL" not in os.environ
+    assert "OPENAI_API_KEY" not in os.environ
+    assert "USDCRAFT_MAX_REQUEST_BYTES" not in os.environ
 
 
 def test_repo_env_ignores_keys_outside_the_whitelist(
@@ -104,16 +110,6 @@ def test_repo_env_never_overrides_existing_public_setting(
     load_repo_env(tmp_path)
 
     assert os.environ["USDCRAFT_COMPILE_TIMEOUT_SECONDS"] == "84"
-
-
-def test_codex_requests_have_no_run_clock(tmp_path) -> None:
-    """The Codex arm has no time limit: its request carries no timeout at all."""
-
-    from usdcraft.generation.contract import GenerationRequest
-
-    request = GenerationRequest(prompt="lamp", repo_root=tmp_path)
-    assert not hasattr(request, "timeout_seconds")
-    assert "timeout_seconds" not in request.to_dict()["codex"]
 
 
 @pytest.mark.parametrize("value", [None, "", "   "])

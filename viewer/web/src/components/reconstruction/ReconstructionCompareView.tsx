@@ -73,7 +73,6 @@ function ComparePane({
             jointPoseSignal={Q0}
             renderOptions={COMPARE_RENDER_OPTIONS}
             onUrdfSpecChange={noop}
-            allowLocalUsdFile={false}
           />
         ) : null}
       </div>

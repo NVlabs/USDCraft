@@ -16,34 +16,7 @@
 
 import type { AxialGeometry } from "@/lib/types";
 
-/** Face name → (normal axis index, sign, u axis index, v axis index) in recon_world (Z up). */
-const FACE_AXES: Record<string, [number, number, number, number]> = {
-  "-Y": [1, -1, 0, 2],
-  "+Y": [1, +1, 0, 2],
-  "-X": [0, -1, 1, 2],
-  "+X": [0, +1, 1, 2],
-  "+Z": [2, +1, 0, 1],
-  "-Z": [2, -1, 0, 1],
-};
-
 export type Point3 = [number, number, number];
-
-/** Lift a face (u, v) reading onto the grid envelope plane of that face, in recon_world metres. */
-export function faceUvToWorld(
-  face: string,
-  uv: readonly [number, number] | readonly number[],
-  boundsMin: readonly number[],
-  boundsMax: readonly number[],
-): Point3 | null {
-  const axes = FACE_AXES[face];
-  if (!axes || uv.length < 2) return null;
-  const [normal, sign, uAxis, vAxis] = axes;
-  const point: Point3 = [0, 0, 0];
-  point[normal] = sign > 0 ? boundsMax[normal] : boundsMin[normal];
-  point[uAxis] = uv[0];
-  point[vAxis] = uv[1];
-  return point;
-}
 
 export type ExcessBox3 = { center: Point3; size: Point3; label: string };
 

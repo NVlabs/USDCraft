@@ -45,6 +45,11 @@ _SIMULATOR_READY_PHYSICS_EXAMPLES = (
         2,
     ),
     (
+        "sdk/_examples/base/storage_chest_with_gas_strut_lid.md",
+        sdk.BaseMode.FLOATING,
+        4,
+    ),
+    (
         "sdk/downstream_examples/simulator_ready_reduced_order_swing_carrier.md",
         sdk.BaseMode.FIXED,
         1,
@@ -63,6 +68,7 @@ _FREE_BODY_RELATIONSHIP_EXAMPLES = (
     ),
 )
 _MASS_DERIVATION_EXAMPLES = (
+    "sdk/_examples/base/glass_of_water.md",
     *(path for path, _, _ in _SIMULATOR_READY_PHYSICS_EXAMPLES),
     *(path for path, _, _ in _FREE_BODY_RELATIONSHIP_EXAMPLES),
     "sdk/downstream_examples/simulator_ready_segmented_chain_with_payload.md",
@@ -75,6 +81,23 @@ _THIN_OR_HOLLOW_MASS_EXAMPLES = (
     *(path for path, _, _ in _FREE_BODY_RELATIONSHIP_EXAMPLES),
 )
 _EXAMPLE_PATHS = (
+    "sdk/_examples/base/glass_of_water.md",
+    "sdk/_examples/base/dynamic_surface_cloth.md",
+    "sdk/_examples/base/squeeze_bottle.md",
+    "sdk/_examples/base/rubber_band.md",
+    "sdk/_examples/base/open_paperback_book.md",
+    "sdk/_examples/base/flat_t_shirt.md",
+    "sdk/_examples/base/canvas_tote_bag.md",
+    "sdk/_examples/base/dynamic_volume_stress_ball.md",
+    "sdk/_examples/base/dynamic_volume_keychain.md",
+    "sdk/_examples/base/layered_foam_cushion.md",
+    "sdk/_examples/base/keychain_with_chain.md",
+    "sdk/_examples/base/chain_necklace.md",
+    "sdk/_examples/base/toddler_sneaker.md",
+    "sdk/_examples/base/six_panel_cap.md",
+    "sdk/_examples/base/plush_bear_bag_clip.md",
+    "sdk/_examples/base/dynamic_usb_c_cable.md",
+    "sdk/_examples/base/dynamic_usb_hub.md",
     "sdk/_examples/base/jet_engine_with_smooth_nacelle_dense_front_fan.md",
     "sdk/_examples/base/atv_quad_bike_with_front_steering_and_suspension.md",
     "sdk/_examples/base/artisan_stand_mixer_with_tilt_head_balloon_whisk_and_articulated_controls.md",
@@ -82,8 +105,6 @@ _EXAMPLE_PATHS = (
     "sdk/_examples/base/glass_storage_jar_with_metal_lid.md",
     "sdk/_examples/base/labeled_spray_bottle_with_decal.md",
     "sdk/downstream_examples/simulator_ready_segmented_chain_with_payload.md",
-    *(path for path, _, _ in _FREE_BODY_RELATIONSHIP_EXAMPLES),
-    *(path for path, _, _ in _SIMULATOR_READY_PHYSICS_EXAMPLES),
 )
 _REFERENCE_MASS_RANGES = (
     (
@@ -252,8 +273,12 @@ def _assert_exported_simulator_physics(
                 else joint.motion_properties.friction
             )
             assert friction_attr.Get() == pytest.approx(expected_friction)
-        assert velocity_attr.IsValid() and not velocity_attr.IsCustom()
         assert friction_attr.IsValid() and not friction_attr.IsCustom()
+        # Only a joint a drive or spring moves keeps a PhysX velocity cap.
+        if joint.drive is None and joint.passive_spring is None:
+            assert not velocity_attr.IsValid()
+            continue
+        assert velocity_attr.IsValid() and not velocity_attr.IsCustom()
         expected_velocity = joint.motion_limits.velocity
         if angular:
             expected_velocity = math.degrees(expected_velocity)

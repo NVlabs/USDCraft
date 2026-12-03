@@ -78,6 +78,12 @@ function getNamedDirectionalLight(group: THREE.Group, name: string): THREE.Direc
   return object instanceof THREE.DirectionalLight ? object : null;
 }
 
+// Linear exposure of the studio (fancy) rig and its environment map. Calibrated on a colour
+// chart: a key-lit matte white face renders about 229 sRGB and the brightest top
+// face 246 without clipping, 50 % grey 120-130 and 18 % grey about 52; chrome, nickel and gold
+// reflect the environment.
+const FANCY_EXPOSURE = 0.72;
+
 function applyLightingQuality(lightingRig: THREE.Group, fancyGraphics: boolean): void {
   const hemiLight = getNamedLight(lightingRig, 'hemisphere-light');
   const keyLight = getNamedDirectionalLight(lightingRig, 'key-light');
@@ -234,8 +240,8 @@ export function useThreeScene(
 
     const applyGraphicsQuality = (fancyGraphics: boolean) => {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = fancyGraphics ? THREE.NoToneMapping : THREE.LinearToneMapping;
-      renderer.toneMappingExposure = 1.0;
+      renderer.toneMapping = THREE.LinearToneMapping;
+      renderer.toneMappingExposure = fancyGraphics ? FANCY_EXPOSURE : 1.0;
       renderer.shadowMap.enabled = fancyGraphics;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       scene.background = new THREE.Color(background);
@@ -253,6 +259,18 @@ export function useThreeScene(
 
     fancyGraphicsRef.current = Boolean(options.fancyGraphics);
     applyGraphicsQuality(fancyGraphicsRef.current);
+
+    // A lost WebGL context takes the PMREM environment with it: three.js re-uploads image
+    // textures on restore, but a texture rendered into a target comes back black, leaving metals
+    // black and every surface lit only by the lights. Rebuild it. Headless Chromium loses and
+    // restores the context while a render page starts.
+    const onContextRestored = () => {
+      environmentMapRef.current?.dispose();
+      environmentMapRef.current = createEnvironmentMap(renderer);
+      scene.environment = environmentMapRef.current;
+      invalidateRef.current();
+    };
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const renderScene = (deltaSeconds?: number) => {
       void deltaSeconds;
@@ -315,6 +333,7 @@ export function useThreeScene(
     return () => {
       setSceneReady(false);
       cancelAnimationFrame(frameIdRef.current);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       resizeObserver.disconnect();
       controls.removeEventListener('change', invalidate);
       controls.dispose();
@@ -374,8 +393,8 @@ export function useThreeScene(
     const fancyGraphics = Boolean(options.fancyGraphics);
     fancyGraphicsRef.current = fancyGraphics;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = fancyGraphics ? THREE.NoToneMapping : THREE.LinearToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    renderer.toneMapping = THREE.LinearToneMapping;
+    renderer.toneMappingExposure = fancyGraphics ? FANCY_EXPOSURE : 1.0;
     renderer.shadowMap.enabled = fancyGraphics;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     scene.background = new THREE.Color(background);

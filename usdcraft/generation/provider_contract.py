@@ -44,7 +44,7 @@ def _prompt(value: object) -> str:
 
 @dataclass(slots=True, frozen=True)
 class ProviderGenerationRequest:
-    """One direct NVIDIA Provider Generation request.
+    """One direct Provider Generation request.
 
     The entry point resolves image-only text before constructing this object. Unlike the Codex
     arm, this request is execution-ready and has no approval fingerprint.
@@ -54,13 +54,18 @@ class ProviderGenerationRequest:
     repo_root: Path
     runtime: ProviderRuntimeSelection
     image_path: Path | None = None
-    # Optional wall-clock deadline for one NVIDIA Responses request, never for a whole multi-turn
+    # Optional wall-clock deadline for one Provider Responses request, never for a whole multi-turn
     # item; None (the default) means a turn runs until the provider answers.
     timeout_seconds: float | None = None
+    # Run the independent advisory image inventory before the Author; the image itself is always
+    # attached to the Author.
+    image_observation: bool = False
     # The Provider endpoint that serves the run; it names the request's provider.
     endpoint: Literal["nvidia", "openai"] = "openai"
 
     def __post_init__(self) -> None:
+        if not isinstance(self.image_observation, bool):
+            raise ValueError("image_observation must be a boolean")
         if self.endpoint not in {"nvidia", "openai"}:
             raise ValueError("Provider endpoint must be nvidia or openai.")
         prompt = _prompt(self.prompt)
@@ -107,6 +112,7 @@ class ProviderGenerationRequest:
                 "kind": self.input_kind.value,
                 "image_role": self.image_role.value if self.image_role is not None else None,
                 "image_path": str(self.image_path) if self.image_path is not None else None,
+                "image_observation": self.image_observation,
             },
             "provider": {
                 "name": self.endpoint,

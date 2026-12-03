@@ -265,7 +265,7 @@ emit({
     },
 })
 time.sleep(0.04)
-Path("model.py").write_text("command_version = 'café'\\n", encoding="utf-8")
+Path("model.py").write_text("command_version = '命令'\\n", encoding="utf-8")
 sys.stderr.write("command diagnostic\\n")
 sys.stderr.flush()
 emit({
@@ -290,7 +290,7 @@ emit({
     },
 })
 time.sleep(0.04)
-Path("model.py").write_text("file_change_version = 'naïve'\\n", encoding="utf-8")
+Path("model.py").write_text("file_change_version = '完成'\\n", encoding="utf-8")
 emit({
     "type": "item.completed",
     "item": {
@@ -372,7 +372,7 @@ emit({"type": "turn.completed"})
         if change["path"] == "model.py"
     )
     assert command_model_change["before"]["text"] == "object_model = object()\n"
-    assert command_model_change["after"]["text"] == "command_version = 'café'\n"
+    assert command_model_change["after"]["text"] == "command_version = '命令'\n"
 
     file_completed = next(
         entry
@@ -382,8 +382,8 @@ emit({"type": "turn.completed"})
     )
     file_evidence = file_completed["file_changes"][0]
     assert file_evidence["workspace_relative_path"] == "model.py"
-    assert file_evidence["before"]["text"] == "command_version = 'café'\n"
-    assert file_evidence["after"]["text"] == "file_change_version = 'naïve'\n"
+    assert file_evidence["before"]["text"] == "command_version = '命令'\n"
+    assert file_evidence["after"]["text"] == "file_change_version = '完成'\n"
     assert "-command_version" in file_evidence["unified_diff"]
     assert "+file_change_version" in file_evidence["unified_diff"]
     stderr_event = next(entry for entry in timeline if entry["record_type"] == "codex.stderr")

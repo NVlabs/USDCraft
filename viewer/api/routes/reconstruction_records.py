@@ -33,9 +33,12 @@ from viewer.api.media import (
     file_media_type,
     read_text_file_payload,
 )
+from viewer.api.physics_summary import read_physics_summary
 from viewer.api.schemas import (
     AuthorTimelineResponse,
     AxialGeometryResponse,
+    InteractionAnnotationsResponse,
+    PhysicsSummaryResponse,
     ReconstructionRecordDetailResponse,
     ReconstructionRecordSummaryResponse,
     RecordDeleteRequest,
@@ -43,6 +46,7 @@ from viewer.api.schemas import (
     RecordRatingRequest,
     RecordTextFileResponse,
 )
+from viewer.api.training_annotations import read_interaction_annotations
 
 router = APIRouter(prefix="/api/reconstruction-records")
 
@@ -178,6 +182,34 @@ async def reconstruction_axial_geometry(
             status_code=404, detail=f"No check_axial geometry for record: {record_id}"
         )
     return geometry
+
+
+@router.get("/{record_id}/interactions", response_model=InteractionAnnotationsResponse)
+async def reconstruction_interactions(
+    record_id: str, store: ReconstructionRecordStoreDep
+) -> InteractionAnnotationsResponse:
+    """Read-only training-ready interactions; ``available=false`` until annotated."""
+
+    result = await asyncio.to_thread(
+        read_interaction_annotations, store.repo, record_id, pipeline="reconstruction"
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"Record not found: {record_id}")
+    return result
+
+
+@router.get("/{record_id}/physics", response_model=PhysicsSummaryResponse)
+async def reconstruction_physics(
+    record_id: str, store: ReconstructionRecordStoreDep
+) -> PhysicsSummaryResponse:
+    """Read-only soft parts, liquids, mounts and attachments of the materialized model."""
+
+    result = await asyncio.to_thread(
+        read_physics_summary, store.repo, record_id, pipeline="reconstruction"
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"Record not found: {record_id}")
+    return result
 
 
 @router.get("/{record_id}/files/{file_path:path}")

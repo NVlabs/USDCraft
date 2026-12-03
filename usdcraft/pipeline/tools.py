@@ -52,7 +52,7 @@ class ProviderAuthorWorkspace(Protocol):
     def write_task(self, text: str) -> None: ...
 
 
-# One read covers the longest shared SDK document (sdk/_docs/common/20_core_types.md, ~1170
+# One read covers the longest shared SDK document (sdk/_docs/base/40_mesh_geometry.md, ~730
 # lines) so a document costs one tool turn instead of three; every Provider turn carries a fixed
 # 8-14 s model latency, and the text lands in the run history either way.
 _DEFAULT_READ_LINES = 1200
@@ -60,6 +60,19 @@ _MAX_READ_LINES = 1200
 _MAX_EXAMPLE_CONTENT_CHARACTERS = 12_000
 _MAX_DOC_MATCH_CHARACTERS = 500
 MAX_MODEL_CHARACTERS = 262_144
+# A check/compile/checkpoint result larger than this reaches the Author as a deterministic
+# reduction plus a workspace file holding the complete JSON. Measured on a corpus of 1,821
+# Provider results: validate_model median 4.0 KB, p99 23.5 KB, max 37.3 KB; check_model max
+# 33.0 KB; compile_model max 22.4 KB. 48 KiB leaves every ordinary result unchanged and reduces
+# only outliers (earlier telemetry reached 326 KB and 557 KB).
+DIAGNOSTIC_RESULT_LIMIT_BYTES = 48 * 1024
+_REDUCED_FINDINGS_BUDGET_BYTES = 12 * 1024
+_REDUCED_CONTENT_BUDGET_BYTES = 12 * 1024
+DIAGNOSTIC_DETAIL_DIRECTORY = "author_feedback/diagnostics"
+_DIAGNOSTIC_RESULT_TOOLS = frozenset(
+    {"check_model", "compile_model", "validate_model", "write_model", "apply_patch"}
+)
+_EDIT_TOOLS = frozenset({"write_model", "apply_patch"})
 
 
 @dataclass(slots=True, frozen=True)
@@ -101,6 +114,8 @@ class ProviderToolExecution:
     image_paths: tuple[Path, ...] = ()
     # Optional full local result for audit, separate from the compact conversation reply.
     trace_payload: Mapping[str, Any] | None = None
+    # Sizes and detail path when an oversized result was reduced for the Author; traced only.
+    reduction: Mapping[str, Any] | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -108,16 +123,24 @@ class _PatchHunk:
     lines: tuple[str, ...]
 
 
+_VALIDATE_DESCRIPTION = (
+    "validate: true also runs the validate_model checkpoint on the committed revision in the same "
+    "call and returns it under `validation`, with its images attached; a failed edit or a Python "
+    "syntax error skips it (`validation.ran` false). Send false or null for an edit alone."
+)
+
+
 def build_provider_tool_schemas() -> tuple[dict[str, Any], ...]:
-    """Return the complete, intentionally narrow NVIDIA function-tool surface."""
+    """Return the complete, intentionally narrow Provider function-tool surface."""
 
     schemas: tuple[dict[str, Any], ...] = (
         {
             "type": "function",
             "name": "read_file",
             "description": (
-                "Read the current staged model.py or an exact shared SDK documentation/example "
-                "file. Repository source outside sdk/_docs and sdk/_examples is unavailable. The "
+                "Read the current staged model.py, an exact shared SDK documentation/example "
+                "file, or the detail_path of a reduced oversized tool result. Repository source "
+                "outside sdk/_docs and sdk/_examples is unavailable. The "
                 f"default limit ({_DEFAULT_READ_LINES} lines) reads any shared document in one call; "
                 "page with offset only when the result reports truncated=true."
             ),
@@ -173,15 +196,21 @@ def build_provider_tool_schemas() -> tuple[dict[str, Any], ...]:
         {
             "type": "function",
             "name": "write_model",
-            "description": "Replace staged model.py with complete Python source. Use for first construction or a whole-file rewrite; no old-file context is needed. Send source only, without Markdown fences or read_file line labels. Other files cannot be written. Changes invalidate previous check/compile success.",
+            "description": "Replace staged model.py with complete Python source. Use for first construction or a whole-file rewrite; no old-file context is needed. Send source only, without Markdown fences or read_file line labels. Other files cannot be written. Changes invalidate previous check/compile success. "
+            + _VALIDATE_DESCRIPTION,
             "strict": True,
             "parameters": {
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
-                    "content": {"type": "string", "minLength": 1, "maxLength": MAX_MODEL_CHARACTERS}
+                    "content": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": MAX_MODEL_CHARACTERS,
+                    },
+                    "validate": {"type": ["boolean", "null"]},
                 },
-                "required": ["content"],
+                "required": ["content", "validate"],
             },
         },
         {
@@ -193,13 +222,17 @@ def build_provider_tool_schemas() -> tuple[dict[str, Any], ...]:
                 "current context lines (space prefix) or removed lines (- prefix); + lines alone "
                 "cannot locate an edit. Read the relevant region if its current text is unknown. "
                 "Use write_model for first construction or whole-file replacement. This tool "
-                "only updates the staged model.py; other file operations are unavailable."
+                "only updates the staged model.py; other file operations are unavailable. "
+                + _VALIDATE_DESCRIPTION
             ),
             "parameters": {
                 "type": "object",
                 "additionalProperties": False,
-                "properties": {"patch": {"type": "string"}},
-                "required": ["patch"],
+                "properties": {
+                    "patch": {"type": "string"},
+                    "validate": {"type": ["boolean", "null"]},
+                },
+                "required": ["patch", "validate"],
             },
             "strict": True,
         },
@@ -294,6 +327,16 @@ class ProviderToolExecutor:
         self.check_success_revision: int | None = None
         self.compile_success_revision: int | None = None
         self._validation_results: dict[str, dict[str, Any]] = {}
+        self.diagnostic_detail_count = 0
+        # A restarted Host keeps numbering and read access for saved full diagnostic results.
+        detail_root = workspace.root / DIAGNOSTIC_DETAIL_DIRECTORY
+        for file in sorted(detail_root.glob("*.json")):
+            suffix = file.stem.rpartition("_")[2]
+            if file.is_file() and suffix.isdigit():
+                self.diagnostic_detail_count = max(self.diagnostic_detail_count, int(suffix))
+                self.extra_readable_files[f"{DIAGNOSTIC_DETAIL_DIRECTORY}/{file.name}"] = (
+                    file.resolve()
+                )
 
     def execute(self, name: str, arguments: Mapping[str, Any]) -> ProviderToolExecution:
         if name == "read_file":
@@ -302,20 +345,8 @@ class ProviderToolExecutor:
             return ProviderToolExecution(self._search_docs(arguments))
         if name == "find_examples":
             return ProviderToolExecution(self._find_examples(arguments))
-        if name == "write_model":
-            return ProviderToolExecution(self._write_model(arguments))
-        if name == "apply_patch":
-            payload = self._apply_patch(arguments)
-            if not payload.get("ok"):
-                payload = {
-                    **payload,
-                    "changed": False,
-                    "repair_hint": "No edit was committed; source and revision are unchanged. "
-                    "Read the current model.py region for a small exact patch. Use "
-                    "write_model(content) for first construction or complete replacement; "
-                    "it needs no old-source context.",
-                }
-            return ProviderToolExecution(payload)
+        if name in _EDIT_TOOLS:
+            return self._edit(name, arguments)
         if name == "check_model":
             return ProviderToolExecution(self._check_model(arguments))
         if name == "compile_model":
@@ -325,6 +356,50 @@ class ProviderToolExecutor:
         return ProviderToolExecution(
             self._error(f"Unknown or unavailable Provider tool: {name!r}.")
         )
+
+    def candidate_checkpoint(self) -> ProviderToolExecution:
+        """Run the product's complete candidate checkpoint (its ``validate_model``).
+
+        The shared default checks and compiles; products add their own diagnostics. A fused
+        ``write_model``/``apply_patch`` with ``validate: true`` runs exactly this operation.
+        """
+        return self.validate_candidate(())
+
+    def _edit(self, name: str, arguments: Mapping[str, Any]) -> ProviderToolExecution:
+        validate = arguments.get("validate")
+        if validate is not None and not isinstance(validate, bool):
+            return ProviderToolExecution(self._error(f"{name} validate must be a boolean or null."))
+        edit_arguments = {key: value for key, value in arguments.items() if key != "validate"}
+        if name == "write_model":
+            payload = dict(self._write_model(edit_arguments))
+        else:
+            payload = dict(self._apply_patch(edit_arguments))
+            if not payload.get("ok"):
+                payload.update(
+                    changed=False,
+                    repair_hint="No edit was committed; source and revision are unchanged. "
+                    "Read the current model.py region for a small exact patch. Use "
+                    "write_model(content) for first construction or complete replacement; "
+                    "it needs no old-source context.",
+                )
+        if not validate:
+            return ProviderToolExecution(payload)
+        if not payload.get("ok"):
+            payload["validation"] = {
+                "ran": False,
+                "reason": "The edit was not committed, so no checkpoint ran.",
+            }
+            return ProviderToolExecution(payload)
+        syntax = payload.get("output", {}).get("python_syntax", {})
+        if syntax.get("status") == "error":
+            payload["validation"] = {
+                "ran": False,
+                "reason": "model.py has a Python syntax error; repair it, then validate.",
+            }
+            return ProviderToolExecution(payload)
+        checkpoint = self.candidate_checkpoint()
+        payload["validation"] = {"ran": True, **checkpoint.payload}
+        return ProviderToolExecution(payload, image_paths=checkpoint.image_paths)
 
     def validate_candidate(
         self, diagnostics: Sequence[tuple[str, Callable[[], ProviderToolExecution]]]
@@ -357,10 +432,20 @@ class ProviderToolExecutor:
     def track_validation(
         self, name: str, result: ProviderToolExecution, stages: Mapping[str, str]
     ) -> ProviderToolExecution:
-        """Attach revision coverage to product-selected operations; never add a gate."""
-        observations = (
-            {stage: result.payload[stage] for stage in stages.values() if stage in result.payload}
+        """Attach revision coverage to product-selected operations; never add a gate.
+
+        A fused edit records its checkpoint exactly as a separate ``validate_model`` call would.
+        """
+        checkpoint = (
+            result.payload
             if name == "validate_model"
+            else result.payload.get("validation")
+            if name in _EDIT_TOOLS
+            else None
+        )
+        observations = (
+            {stage: checkpoint[stage] for stage in stages.values() if stage in checkpoint}
+            if isinstance(checkpoint, Mapping)
             else {stages[name]: result.payload}
             if name in stages
             else {}
@@ -386,6 +471,50 @@ class ProviderToolExecutor:
                 result = replace(result, completion_summary=summary)
             result = replace(result, payload=payload)
         return result
+
+    def reduce_oversized(self, name: str, result: ProviderToolExecution) -> ProviderToolExecution:
+        """Give the Author a deterministic reduction of an oversized diagnostic result.
+
+        The complete JSON is written under ``author_feedback/diagnostics`` and stays readable
+        through ``read_file``; the trace keeps the complete payload and records the sizes. Only
+        this newly produced result changes; conversation history is never rewritten.
+        """
+        if name not in _DIAGNOSTIC_RESULT_TOOLS:
+            return result
+        full = dict(result.payload)
+        full_bytes = _json_size(full)
+        if full_bytes <= DIAGNOSTIC_RESULT_LIMIT_BYTES:
+            return result
+        workspace_root = self.workspace.root.resolve()
+        detail_root = self.workspace.root / DIAGNOSTIC_DETAIL_DIRECTORY
+        number = self.diagnostic_detail_count + 1
+        file_name = f"{name}_r{self.revision}_{number:04d}.json"
+        try:
+            detail_root.mkdir(parents=True, exist_ok=True)
+            if not _is_relative_to(detail_root.resolve(), workspace_root):
+                return result
+            _atomic_write_text(
+                detail_root / file_name,
+                json.dumps(full, indent=1, ensure_ascii=False, default=str) + "\n",
+            )
+        except OSError:
+            # The complete result remains a valid reply; reduce only when it stays readable.
+            return result
+        self.diagnostic_detail_count = number
+        detail_path = f"{DIAGNOSTIC_DETAIL_DIRECTORY}/{file_name}"
+        self.extra_readable_files[detail_path] = (detail_root / file_name).resolve()
+        reduced = reduce_diagnostic_payload(full, detail_path=detail_path, full_bytes=full_bytes)
+        return replace(
+            result,
+            payload=reduced,
+            trace_payload=result.trace_payload if result.trace_payload is not None else full,
+            reduction={
+                "full_bytes": full_bytes,
+                "reduced_bytes": _json_size(reduced),
+                "limit_bytes": DIAGNOSTIC_RESULT_LIMIT_BYTES,
+                "detail_path": detail_path,
+            },
+        )
 
     def validation_state(self, stages: tuple[str, ...] = ("check", "compile")) -> dict[str, Any]:
         """Report latest Author-operation coverage without adding completion gates."""
@@ -885,6 +1014,148 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
+_FAILING_SEVERITIES = frozenset({"failure", "error", "fatal", "critical"})
+_MESSAGE_LIST_TIERS = {"errors": 0, "failures": 0, "warnings": 1}
+# (list items kept at each end, string characters kept, maximum nesting depth) per attempt.
+_SHRINK_LEVELS: tuple[tuple[int, int, int | None], ...] = (
+    (8, 2000, None),
+    (5, 1000, None),
+    (3, 400, None),
+    (2, 200, 8),
+    (1, 120, 6),
+    (1, 80, 4),
+)
+
+
+def reduce_diagnostic_payload(
+    payload: Mapping[str, Any], *, detail_path: str, full_bytes: int
+) -> dict[str, Any]:
+    """Deterministically reduce one oversized diagnostic result for the Author.
+
+    Failures and warnings found anywhere in the payload come first under
+    ``result_reduced.priority_findings`` (failing/blocking before warnings, document order
+    within a tier, repeats counted once with ``count``); the remaining structure keeps the head and
+    tail of every long list and string. The same input always yields the same reduction.
+    """
+
+    findings, omitted = _priority_findings(payload)
+    content: Any = None
+    for list_keep, string_keep, max_depth in _SHRINK_LEVELS:
+        content = _shrink(payload, list_keep, string_keep, max_depth, 0)
+        if _json_size(content) <= _REDUCED_CONTENT_BUDGET_BYTES:
+            break
+    else:
+        content = {
+            key: _shrink(value, 1, 80, 0, 0)
+            for key, value in payload.items()
+            if not isinstance(value, (dict, list))
+        }
+    assert isinstance(content, dict)
+    leading = {key: content.pop(key) for key in ("ok", "revision", "changed") if key in content}
+    return {
+        **leading,
+        "result_reduced": {
+            "full_bytes": full_bytes,
+            "limit_bytes": DIAGNOSTIC_RESULT_LIMIT_BYTES,
+            "detail_path": detail_path,
+            "note": (
+                "This result exceeded the size limit. priority_findings lists failures and "
+                "warnings first; long lists and strings below keep their head and tail. "
+                "read_file(detail_path) returns the complete JSON."
+            ),
+            "priority_findings": findings,
+            "priority_findings_omitted": omitted,
+        },
+        **content,
+    }
+
+
+def _priority_findings(payload: Mapping[str, Any]) -> tuple[list[dict[str, Any]], int]:
+    candidates: list[tuple[int, int, dict[str, Any]]] = []
+    signals: dict[tuple[int, str], dict[str, Any]] = {}
+    messages: dict[tuple[int, str], dict[str, Any]] = {}
+
+    def visit(value: Any, path: str, list_key: str | None) -> None:
+        if isinstance(value, Mapping):
+            severity = str(value.get("severity", "")).casefold()
+            if value.get("blocking") is True or severity in _FAILING_SEVERITIES:
+                tier = 0
+            elif severity == "warning":
+                tier = 1
+            else:
+                tier = None
+            if tier is not None:
+                identity = value.get("dedupe_key") or json.dumps(
+                    value, sort_keys=True, ensure_ascii=False, default=str
+                )
+                repeated = signals.get((tier, str(identity)))
+                if repeated is not None:
+                    repeated["count"] += 1
+                    return
+                finding = {"location": path, **_shrink(value, 2, 600, 2, 0), "count": 1}
+                signals[(tier, str(identity))] = finding
+                candidates.append((tier, len(candidates), finding))
+                return
+            for key, item in value.items():
+                visit(item, f"{path}.{key}" if path else str(key), str(key))
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                visit(item, f"{path}[{index}]", list_key)
+        elif isinstance(value, str) and list_key in _MESSAGE_LIST_TIERS:
+            tier = _MESSAGE_LIST_TIERS[list_key]
+            existing = messages.get((tier, value))
+            if existing is not None:
+                existing["count"] += 1
+                return
+            finding = {"location": path, "message": _shrink(value, 1, 600, None, 0), "count": 1}
+            messages[(tier, value)] = finding
+            candidates.append((tier, len(candidates), finding))
+
+    visit(payload, "", None)
+    ordered = [finding for _tier, _index, finding in sorted(candidates, key=lambda c: c[:2])]
+    kept: list[dict[str, Any]] = []
+    used = 2
+    for finding in ordered:
+        size = _json_size(finding) + 1
+        if used + size > _REDUCED_FINDINGS_BUDGET_BYTES:
+            break
+        kept.append(finding)
+        used += size
+    return kept, len(ordered) - len(kept)
+
+
+def _shrink(value: Any, list_keep: int, string_keep: int, max_depth: int | None, depth: int) -> Any:
+    if isinstance(value, str):
+        if len(value) <= string_keep:
+            return value
+        head = string_keep // 2
+        tail = string_keep - head
+        omitted = len(value) - string_keep
+        return f"{value[:head]} ...[{omitted} characters omitted]... {value[-tail:]}"
+    if isinstance(value, Mapping):
+        if max_depth is not None and depth >= max_depth and value:
+            return f"{{{len(value)} keys omitted}}"
+        return {
+            str(key): _shrink(item, list_keep, string_keep, max_depth, depth + 1)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        if max_depth is not None and depth >= max_depth and value:
+            return f"[{len(value)} items omitted]"
+        items = [_shrink(item, list_keep, string_keep, max_depth, depth + 1) for item in value]
+        if len(items) <= 2 * list_keep + 1:
+            return items
+        omitted = len(items) - 2 * list_keep
+        return [*items[:list_keep], f"[{omitted} items omitted]", *items[-list_keep:]]
+    return value
+
+
+def _json_size(value: Any) -> int:
+    return len(
+        json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
+    )
+
+
 def _is_relative_to(path: Path, root: Path) -> bool:
     try:
         path.relative_to(root)
@@ -894,6 +1165,8 @@ def _is_relative_to(path: Path, root: Path) -> bool:
 
 
 __all__ = [
+    "DIAGNOSTIC_DETAIL_DIRECTORY",
+    "DIAGNOSTIC_RESULT_LIMIT_BYTES",
     "MAX_MODEL_CHARACTERS",
     "ProviderAuthorWorkspace",
     "ProviderCheckRunner",
@@ -903,4 +1176,5 @@ __all__ = [
     "ProviderToolExecutor",
     "ProviderToolResult",
     "build_provider_tool_schemas",
+    "reduce_diagnostic_payload",
 ]

@@ -1,0 +1,301 @@
+{
+ "schema": "usdcraft.training_interactions",
+ "schema_version": 6,
+ "conventions": {
+  "units": "meter, radian",
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "pose_frame": "interactions: the frame of the body each names (`body`); feature bounds: the body frame of a rigid feature, the rest frame of a surface or volume mesh, and the frame of `target.aabb_body` for a cable",
+  "pose": "position_m is where the operation acts; approach_axis the direction an end effector or object travels at contact",
+  "end_effector": "none assumed; consumers decide which poses their hardware executes"
+ },
+ "asset": {
+  "links": [
+   {
+    "body": "plug_a",
+    "center_of_mass_in_body_m": [
+     0.0,
+     0.0,
+     -0.014
+    ],
+    "lifted_center_of_mass_in_body_m": [
+     0.0,
+     0.0,
+     -0.004281
+    ]
+   },
+   {
+    "body": "plug_b",
+    "center_of_mass_in_body_m": [
+     0.0,
+     0.0,
+     -0.014
+    ],
+    "lifted_center_of_mass_in_body_m": [
+     0.0,
+     0.0,
+     0.009753
+    ]
+   },
+   {
+    "body": "cord_segment_000",
+    "center_of_mass_in_body_m": [
+     -0.0,
+     0.0,
+     0.010602
+    ],
+    "lifted_center_of_mass_in_body_m": [
+     0.0,
+     0.0,
+     0.014033
+    ]
+   },
+   {
+    "body": "cord_segment_001",
+    "center_of_mass_in_body_m": [
+     -0.0,
+     0.0,
+     0.010603
+    ],
+    "lifted_center_of_mass_in_body_m": [
+     -0.0,
+     -0.0,
+     0.012659
+    ]
+   },
+   {
+    "body": "cord_segment_002",
+    "center_of_mass_in_body_m": [
+     -0.0,
+     0.0,
+     0.010558
+    ],
+    "lifted_center_of_mass_in_body_m": [
+     -0.0,
+     -0.0,
+     0.01124
+    ]
+   },
+   {
+    "body": "cord_segment_003",
+    "center_of_mass_in_body_m": [
+     0.0,
+     0.0,
+     0.010558
+    ],
+    "lifted_center_of_mass_in_body_m": [
+     0.0,
+     0.0,
+     0.009877
+    ]
+   },
+   {
+    "body": "cord_segment_004",
+    "center_of_mass_in_body_m": [
+     0.0,
+     0.0,
+     0.010603
+    ],
+    "lifted_center_of_mass_in_body_m": [
+     0.0,
+     0.0,
+     0.008546
+    ]
+   },
+   {
+    "body": "cord_segment_005",
+    "center_of_mass_in_body_m": [
+     -0.0,
+     -0.0,
+     0.010602
+    ],
+    "lifted_center_of_mass_in_body_m": [
+     -0.0,
+     -0.0,
+     0.011451
+    ]
+   }
+  ],
+  "flexibles": [
+   {
+    "name": "cord",
+    "type": "cable",
+    "representation": "articulated_rigid_segments",
+    "prim_path": null,
+    "mass_kg": 0.003812,
+    "segments": [
+     "cord_segment_000",
+     "cord_segment_001",
+     "cord_segment_002",
+     "cord_segment_003",
+     "cord_segment_004",
+     "cord_segment_005"
+    ],
+    "joints": [
+     "cord_bend_000",
+     "cord_bend_001",
+     "cord_bend_002",
+     "cord_bend_003",
+     "cord_bend_004",
+     "cord_bend_005"
+    ],
+    "length_m": 0.127052
+   }
+  ]
+ },
+ "interactions": [],
+ "features": [
+  {
+   "name": "plug_body",
+   "function": "grip",
+   "description": "",
+   "body": "plug_a",
+   "target": {
+    "type": "rigid",
+    "body": "plug_a"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/plug_a/Visuals/plug_a_shell/Geom",
+     "subset": null
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/plug_a/Collisions/plug_a_shell/Geom",
+     "subset": null
+    }
+   ],
+   "face_count": 12,
+   "aabb_in_body_m": [
+    [
+     -0.006,
+     -0.00325,
+     -0.028
+    ],
+    [
+     0.006,
+     0.00325,
+     0.0
+    ]
+   ],
+   "serves": [
+    "pinch_plug"
+   ],
+   "issues": []
+  },
+  {
+   "name": "cord",
+   "function": "grip",
+   "description": "",
+   "body": null,
+   "target": {
+    "type": "cable",
+    "bodies": [
+     "cord_segment_000",
+     "cord_segment_001",
+     "cord_segment_002",
+     "cord_segment_003",
+     "cord_segment_004"
+    ],
+    "aabb_body": "plug_a"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cord_segment_000/Visuals/cord_segment_000_body/Geom",
+     "subset": null
+    },
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cord_segment_000/Visuals/cord_segment_000_node/Geom",
+     "subset": null
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/cord_segment_000/Collisions/cord_segment_000_body/Geom",
+     "subset": null
+    },
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cord_segment_001/Visuals/cord_segment_001_body/Geom",
+     "subset": null
+    },
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cord_segment_001/Visuals/cord_segment_001_node/Geom",
+     "subset": null
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/cord_segment_001/Collisions/cord_segment_001_body/Geom",
+     "subset": null
+    },
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cord_segment_002/Visuals/cord_segment_002_body/Geom",
+     "subset": null
+    },
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cord_segment_002/Visuals/cord_segment_002_node/Geom",
+     "subset": null
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/cord_segment_002/Collisions/cord_segment_002_body/Geom",
+     "subset": null
+    },
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cord_segment_003/Visuals/cord_segment_003_body/Geom",
+     "subset": null
+    },
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cord_segment_003/Visuals/cord_segment_003_node/Geom",
+     "subset": null
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/cord_segment_003/Collisions/cord_segment_003_body/Geom",
+     "subset": null
+    },
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cord_segment_004/Visuals/cord_segment_004_body/Geom",
+     "subset": null
+    },
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cord_segment_004/Visuals/cord_segment_004_node/Geom",
+     "subset": null
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/cord_segment_004/Collisions/cord_segment_004_body/Geom",
+     "subset": null
+    }
+   ],
+   "face_count": 7680,
+   "aabb_in_body_m": [
+    [
+     -0.001993,
+     -0.002,
+     -0.001999
+    ],
+    [
+     0.021993,
+     0.002,
+     0.101118
+    ]
+   ],
+   "serves": [
+    "pinch_cord"
+   ],
+   "issues": []
+  }
+ ],
+ "symmetry": null,
+ "warnings": []
+}

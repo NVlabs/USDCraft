@@ -23,14 +23,11 @@ from __future__ import annotations
 import json
 import math
 import struct
-import xml.etree.ElementTree as ET
-from contextlib import suppress
 from pathlib import Path
 
 import numpy as np
 
 from ._mesh.normals import crease_aware_face_varying_normals
-from .assets import resolve_mesh_path
 
 
 def _pad4(data: bytes, *, fill: bytes) -> bytes:
@@ -515,61 +512,3 @@ def convert_obj_file_to_glb(
         )
     )
     return out_path
-
-
-def convert_urdf_visual_meshes_to_glb(
-    urdf_xml: str,
-    *,
-    asset_root: Path,
-) -> tuple[str, list[str]]:
-    root = ET.fromstring(urdf_xml)
-    warnings: list[str] = []
-    for mesh_el in root.findall(".//visual/geometry/mesh"):
-        filename = mesh_el.attrib.get("filename")
-        if not isinstance(filename, str) or filename.strip() == "":
-            continue
-        if not filename.lower().endswith(".obj"):
-            continue
-
-        mesh_path = resolve_mesh_path(filename, assets=asset_root)
-
-        raw_crease = mesh_el.attrib.get("usdcraft_normal_crease_deg")
-        crease: float | None = None
-        if raw_crease is not None:
-            try:
-                crease = float(raw_crease)
-            except ValueError:
-                crease = math.nan
-            if not math.isfinite(crease) or not 0.0 <= crease <= 180.0:
-                warnings.append(
-                    f"Invalid usdcraft_normal_crease_deg on visual mesh: {raw_crease!r}"
-                )
-                continue
-
-        if crease is None:
-            glb_path = mesh_path.with_suffix(".glb")
-            converted_filename = filename[:-4] + ".glb"
-        else:
-            crease_token = f"{crease:.12g}".replace(".", "_")
-            variant_suffix = f".usdcraft_normals_{crease_token}.glb"
-            glb_path = mesh_path.with_name(mesh_path.stem + variant_suffix)
-            converted_filename = filename[:-4] + variant_suffix
-        try:
-            needs_refresh = (not glb_path.exists()) or (
-                mesh_path.stat().st_mtime_ns > glb_path.stat().st_mtime_ns
-            )
-            if needs_refresh:
-                convert_obj_file_to_glb(
-                    mesh_path,
-                    glb_path,
-                    normal_crease_deg=crease,
-                )
-        except Exception as exc:
-            warnings.append(f"Failed to convert mesh to GLB: {mesh_path} ({exc})")
-            continue
-
-        mesh_el.set("filename", converted_filename)
-
-    with suppress(Exception):
-        ET.indent(root, space="  ")
-    return ET.tostring(root, encoding="unicode"), warnings

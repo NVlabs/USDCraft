@@ -75,6 +75,13 @@ def build_object_model() -> ArticulatedObject:
     bottle.inertial = Inertial.from_geometry(
         Box((BODY_RADIUS * 2.0, BODY_RADIUS * 2.0, HEIGHT)), mass=0.3
     )
+    model.interaction(
+        "pick_up",
+        "pick",
+        "bottle",
+        point=(0.0, -BODY_RADIUS, HEIGHT * 0.4),
+        approach=(0.0, 1.0, 0.0),
+    )
 
     # Printed front label, authored in code and wrapped onto the body.
     label = TextureCanvas(360, 480, background=(0.95, 0.96, 0.98, 1.0))

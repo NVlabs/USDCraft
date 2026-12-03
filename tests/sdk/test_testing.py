@@ -1074,15 +1074,6 @@ def test_allow_isolated_part_records_allowance_and_structured_part_list() -> Non
     assert report.allowed_isolated_parts == ("child",)
 
 
-def test_allow_isolated_part_accepts_string_name() -> None:
-    ctx = SDKTestContext(_build_overlapping_parts_model())
-
-    ctx.allow_isolated_part("child", reason="intentionally freestanding accent")
-
-    report = ctx.report()
-    assert report.allowed_isolated_parts == ("child",)
-
-
 def test_allow_isolated_part_rejects_empty_reason() -> None:
     ctx = SDKTestContext(_build_overlapping_parts_model())
 

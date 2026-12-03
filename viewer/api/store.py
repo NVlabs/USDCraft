@@ -46,6 +46,7 @@ from viewer.api.schemas import (
     RecordSummaryResponse,
     ViewerBootstrapResponse,
     WorkbenchEntryResponse,
+    simulation_fidelity_response,
 )
 from viewer.api.validation_cache import MaterializationValidationCache
 
@@ -342,6 +343,7 @@ class ViewerStore:
         )
         return RecordSummaryResponse(
             record_id=record_id,
+            simulation_fidelity=simulation_fidelity_response(record),
             runtime_source=runtime_source,
             api_style=provider_api_style(agent_harness, runtime, runtime_source),
             image_observation=image_observation_mode(runtime),

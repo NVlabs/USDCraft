@@ -198,6 +198,41 @@ def test_semantic_signal_bundle_does_not_block_promotion(tmp_path: Path) -> None
     assert repo.layout.record_materialization_compile_report_path(record_dir.name).is_file()
 
 
+@pytest.mark.parametrize("declared", [False, True])
+def test_generation_record_carries_the_declared_simulation_fidelity(
+    tmp_path: Path, declared: bool
+) -> None:
+    repo = StorageRepo(tmp_path)
+    repo.ensure_layout()
+    workspace = _workspace(tmp_path)
+    artifacts = _artifacts(workspace)
+    if declared:
+        report = json.loads(artifacts.report_path.read_text(encoding="utf-8"))
+        report["simulation_fidelity"] = "reduced_order"
+        report["simulation_limitations"] = ["zipper authored closed; it does not open"]
+        artifacts.report_path.write_text(json.dumps(report), encoding="utf-8")
+
+    record_dir = persist_generation(
+        repo_root=tmp_path,
+        run_id="gen_fidelity",
+        prompt="A pencil case with a zipper",
+        image_path=None,
+        label=None,
+        runtime=_runtime(),
+        workspace_dir=workspace,
+        runtime_report={"final_status": "complete"},
+        artifacts=artifacts,
+    )
+
+    record = json.loads((record_dir / "record.json").read_text(encoding="utf-8"))
+    if declared:
+        assert record["simulation_fidelity"] == "reduced_order"
+        assert record["simulation_limitations"] == ["zipper authored closed; it does not open"]
+    else:
+        assert "simulation_fidelity" not in record and "simulation_limitations" not in record
+    assert validate_data_format(repo, record_ids=[record_dir.name]).errors == []
+
+
 def test_persist_generation_is_browsable_and_schema_valid(
     tmp_path: Path,
 ) -> None:

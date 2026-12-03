@@ -88,6 +88,8 @@ class ReconstructionRequest:
     Both arms run exactly one Author per request. Time and turn limits are Provider-only: the
     Provider arm records its per-request HTTP deadline (``timeout_seconds``) and its Author turn
     budget (``max_turns``); the Codex arm (``turn_budget=False``) has neither.
+    ``photo_evidence_path`` is the optional registered photo package (``photo_evidence.json``);
+    without it the request, its record and the Author task are those of a plain Reconstruction.
     """
 
     repo_root: Path
@@ -115,11 +117,12 @@ class ReconstructionRequest:
     # names the primary subject. Highest authority for the subject's
     # category and stated must-haves; never for measured geometry.
     prompt: str | None = None
-    image_observation: bool = True
+    image_observation: bool = False
     max_turns: int | None = None
     # Whether the arm enforces an Author turn budget: True for the Provider arm (``max_turns``,
     # default 80), False for the Codex arm, which records no turn budget and rejects ``max_turns``.
     turn_budget: bool = True
+    photo_evidence_path: Path | None = None
 
     def __post_init__(self) -> None:
         _ = self.harness_policy  # Validate capability inputs before staging.
@@ -173,9 +176,6 @@ class ReconstructionRequest:
             _nonempty(guidance, label="User Reconstruction guidance")
         if not isinstance(self.mesh_cleanup, bool):
             raise ValueError("mesh_cleanup must be a boolean.")
-        prompt = resolve_reconstruction_prompt(prompt=self.prompt)
-
-        object.__setattr__(self, "prompt", prompt)
         object.__setattr__(self, "repo_root", repo_root)
         object.__setattr__(self, "source_path", source_path)
         object.__setattr__(self, "semantic_image_path", semantic_image_path)
@@ -197,6 +197,26 @@ class ReconstructionRequest:
         object.__setattr__(self, "timeout_seconds", timeout_seconds)
         object.__setattr__(self, "label", label)
         object.__setattr__(self, "guidance", guidance)
+        if self.photo_evidence_path is not None:
+            object.__setattr__(
+                self,
+                "photo_evidence_path",
+                _input_file(self.photo_evidence_path, label="Reconstruction photo evidence"),
+            )
+        object.__setattr__(
+            self,
+            "prompt",
+            resolve_reconstruction_prompt(
+                prompt=self.prompt, target_outlined=self.semantic_target_outlined
+            ),
+        )
+
+    @property
+    def semantic_target_outlined(self) -> bool:
+        """The semantic image is the photo package's whole photo with the target outlined."""
+        from usdcraft.reconstruction.photo_evidence import semantic_target_outlined
+
+        return semantic_target_outlined(self.photo_evidence_path)
 
     @property
     def harness_policy(self) -> ReconstructionHarnessPolicy:
@@ -265,6 +285,16 @@ class ReconstructionRequest:
             },
             "label": self.label,
             "user_guidance": self.guidance,
+            **(
+                {
+                    "photo_evidence": {
+                        "path": str(self.photo_evidence_path),
+                        "role": "registered_photo_evidence",
+                    }
+                }
+                if self.photo_evidence_path is not None
+                else {}
+            ),
         }
 
 
@@ -278,6 +308,8 @@ class ReconstructionPreflight:
     python_executable: str
     keep_workspace: bool
     fingerprint: str
+    # The registered photo package, manifest first; empty for a plain Reconstruction.
+    photo_evidence: tuple[ReconstructionInputIdentity, ...] = ()
 
     @property
     def workspace_base(self) -> Path:
@@ -296,7 +328,7 @@ class ReconstructionPreflight:
         return self.request.repo_root / "data" / "cache" / "record_materialization"
 
     def fingerprint_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "schema_version": RECONSTRUCTION_SCHEMA_VERSION,
             "pipeline": RECONSTRUCTION_PIPELINE,
             "request": self.request.to_dict(),
@@ -322,6 +354,21 @@ class ReconstructionPreflight:
                 },
             },
         }
+        if self.photo_evidence:
+            from usdcraft.reconstruction.photo_evidence import semantic_layout
+
+            assert self.request.photo_evidence_path is not None
+            outlined, detail = semantic_layout(self.request.photo_evidence_path)
+            images = ["semantic_image", *(["photo_detail"] if detail else []), "photo_baseline"]
+            payload["photo_evidence"] = [item.to_dict() for item in self.photo_evidence]
+            payload["author_evidence_contract"] = {
+                **payload["author_evidence_contract"],
+                "attached_images": images,
+                "attached_image_count": len(images),
+                "photo_comparison": "registered_camera_on_demand",
+                **({"semantic_image": "whole_photo_target_outlined"} if outlined else {}),
+            }
+        return payload
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -335,6 +382,27 @@ class ReconstructionPreflight:
             "fingerprint": self.fingerprint,
             "case": self.fingerprint_payload(),
         }
+
+
+def resolve_photo_evidence(
+    request: ReconstructionRequest,
+) -> tuple[ReconstructionInputIdentity, ...]:
+    """Validate the request's photo package against its source and semantic image."""
+
+    if request.photo_evidence_path is None:
+        return ()
+    from usdcraft.reconstruction.photo_evidence import (
+        check_photo_evidence_binding,
+        load_photo_evidence,
+    )
+
+    evidence = load_photo_evidence(request.photo_evidence_path)
+    check_photo_evidence_binding(
+        evidence,
+        source_path=request.source_path,
+        semantic_image_path=request.semantic_image_path,
+    )
+    return tuple(ReconstructionInputIdentity.from_path(path) for path in evidence.files)
 
 
 @dataclass(slots=True, frozen=True)
@@ -472,4 +540,5 @@ __all__ = [
     "ReconstructionPreflight",
     "ReconstructionRequest",
     "SEMANTIC_PROVENANCE_ROLE",
+    "resolve_photo_evidence",
 ]

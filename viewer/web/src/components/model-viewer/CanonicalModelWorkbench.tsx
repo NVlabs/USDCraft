@@ -28,11 +28,26 @@ import {
   type JSX,
   type ReactNode,
 } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ChevronLeft } from "lucide-react";
 import type { PanelImperativeHandle, PanelSize } from "react-resizable-panels";
 import * as THREE from "three";
 
+import {
+  buildInteractionOverlaySpec,
+  DEFAULT_INTERACTION_VIEW_STATE,
+  initialInteractionViewState,
+  type InteractionViewState,
+} from "@/lib/interaction-view";
 import { updateUrlSearchParams } from "@/lib/url";
+import {
+  interactionAnnotationsQueryOptions,
+  physicsSummaryQueryOptions,
+} from "@/lib/viewer-queries";
+import { InteractionPanel } from "@/components/inspector/InteractionPanel";
+import { SimulationPanel } from "@/components/inspector/SimulationPanel";
+import { fetchPlaybackBin, fetchSimulation } from "@/lib/api";
+import { decodePlayback, PlaybackClock, type DecodedPlayback } from "@/lib/simulation-playback";
 import { resolveMaterializationPresentation } from "@/lib/materialization-presentation";
 import { Inspector } from "@/components/layout/Inspector";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -52,7 +67,7 @@ import {
 import { useJointController } from "@/components/viewer3d/useJointController";
 import type { SnapshotExporter } from "@/components/viewer3d/SceneCanvas";
 import type { UrdfJoint, UrdfSpec } from "@/components/viewer3d/urdf-parser";
-import type { ListMaterializationStatus, MaterializationIssue } from "@/lib/types";
+import type { ListMaterializationStatus, MaterializationIssue, PhysicsSummary } from "@/lib/types";
 
 const JOINT_POSE_QUERY_PARAM = "pose";
 const INSPECTOR_QUERY_PARAM = "inspector";
@@ -102,6 +117,21 @@ export type CanonicalModelInspectorContext = {
   ) => void;
   onSnapshot: SnapshotExporter | null;
   collisionSupport: CanonicalModelCollisionSupport | null;
+  /** Training-ready interaction annotations panel; absent when no record is selected. */
+  interactionContent?: ReactNode;
+  /** Declared soft parts, liquids, mounts and attachments of the materialized model. */
+  physicsSummary: PhysicsSummary | null;
+  /** Stored simulations and simulation jobs; absent when no record is selected. */
+  simulationContent?: ReactNode;
+  /** True while a simulation plays: the joint controls are off. */
+  jointsLocked?: boolean;
+};
+
+type ActivePlayback = {
+  simId: string;
+  title: string;
+  data: DecodedPlayback;
+  clock: PlaybackClock;
 };
 
 export type CanonicalModelWorkbenchProps = {
@@ -114,7 +144,6 @@ export type CanonicalModelWorkbenchProps = {
   sidebar: ReactNode;
   renderInspector: (context: CanonicalModelInspectorContext) => ReactNode;
   viewportOverride?: ReactNode;
-  allowLocalUsdFile?: boolean;
   productLabel?: string;
 };
 
@@ -380,7 +409,6 @@ export function CanonicalModelWorkbench({
   sidebar,
   renderInspector,
   viewportOverride,
-  allowLocalUsdFile = true,
   productLabel,
 }: CanonicalModelWorkbenchProps): JSX.Element {
   const { options: renderOptions, setOption: setRenderOption } = useRenderOptions();
@@ -390,6 +418,24 @@ export function CanonicalModelWorkbench({
   const [previewJointValues, setPreviewJointValues] = useState<Map<string, number>>(new Map());
   const [inspectorCollapsed, setInspectorCollapsed] = useState(readInspectorCollapsedFromUrl);
   const [snapshotExporter, setSnapshotExporter] = useState<SnapshotExporter | null>(null);
+  const [interactionView, setInteractionView] = useState<InteractionViewState>(
+    DEFAULT_INTERACTION_VIEW_STATE,
+  );
+  const [interactionPanelActive, setInteractionPanelActive] = useState(false);
+  const [playback, setPlayback] = useState<ActivePlayback | null>(null);
+  const [loadingSimId, setLoadingSimId] = useState<string | null>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const playbackRequestRef = useRef(0);
+  const interactionProduct = productLabel === "reconstruction" ? "reconstruction" : "generation";
+  const interactionQuery = useQuery({
+    ...interactionAnnotationsQueryOptions(interactionProduct, recordId ?? ""),
+    enabled: Boolean(recordId),
+  });
+  const physicsQuery = useQuery({
+    ...physicsSummaryQueryOptions(interactionProduct, recordId ?? "", assetRevisionKey),
+    enabled: Boolean(recordId) && !pending,
+  });
+  const physicsSummary = recordId && physicsQuery.data?.available ? physicsQuery.data : null;
   const [modelLoadState, setModelLoadState] = useState<{
     loading: boolean;
     error: string | null;
@@ -422,6 +468,80 @@ export function CanonicalModelWorkbench({
   const { jointValues, setJointValue, applyJointValues, resetAll } = useJointController(
     jointNodes,
     urdfSpec,
+  );
+
+  // A record or materialization change ends any playback: its tracks belong to that model.
+  useEffect(() => {
+    playbackRequestRef.current += 1;
+    setPlayback(null);
+    setLoadingSimId(null);
+    setPlaybackError(null);
+  }, [recordId, assetRevisionKey]);
+
+  const handlePlaySimulation = useCallback(
+    (simId: string) => {
+      if (!recordId) return;
+      const request = playbackRequestRef.current + 1;
+      playbackRequestRef.current = request;
+      setLoadingSimId(simId);
+      setPlaybackError(null);
+      void (async () => {
+        try {
+          const [detail, buffer] = await Promise.all([
+            fetchSimulation(interactionProduct, recordId, simId),
+            fetchPlaybackBin(interactionProduct, recordId, simId),
+          ]);
+          if (!detail.playback_document) {
+            throw new Error("This simulation has no playback.");
+          }
+          const data = decodePlayback(detail.playback_document, buffer);
+          if (playbackRequestRef.current !== request) return;
+          // Playback poses every link itself, from the rest pose.
+          resetAll();
+          if (renderOptions.autoAnimate) {
+            setRenderOption("autoAnimate", false);
+          }
+          const clock = new PlaybackClock(data.duration);
+          clock.playing = true;
+          const target = detail.grip_target ?? detail.target;
+          setPlayback({
+            simId,
+            title: `${detail.title ?? detail.scenario}${target && detail.scenario === "pick" ? ` · ${target}` : ""}`,
+            data,
+            clock,
+          });
+        } catch (error) {
+          if (playbackRequestRef.current === request) {
+            setPlaybackError(error instanceof Error ? error.message : String(error));
+          }
+        } finally {
+          if (playbackRequestRef.current === request) setLoadingSimId(null);
+        }
+      })();
+    },
+    [interactionProduct, recordId, renderOptions.autoAnimate, resetAll, setRenderOption],
+  );
+
+  const handleStopSimulation = useCallback(() => {
+    playbackRequestRef.current += 1;
+    setPlayback(null);
+    setLoadingSimId(null);
+  }, []);
+
+  // The joint preview animation and a playback would pose the same links: turning the preview
+  // on ends the playback.
+  useEffect(() => {
+    if (renderOptions.autoAnimate) {
+      handleStopSimulation();
+    }
+  }, [handleStopSimulation, renderOptions.autoAnimate]);
+
+  const handleJointChange = useCallback(
+    (name: string, value: number) => {
+      if (playback) return;
+      setJointValue(name, value);
+    },
+    [playback, setJointValue],
   );
 
   const handleUrdfSpecChange = useCallback(
@@ -550,6 +670,8 @@ export function CanonicalModelWorkbench({
     autoAnimate: renderOptions.autoAnimate,
     showJointOverlay: renderOptions.showJointOverlay,
     showFloatingBodies: renderOptions.showFloatingBodies,
+    showLiquids: renderOptions.showLiquids,
+    authoredTransparency: renderOptions.authoredTransparency,
   };
 
   const materializationPresentation = useMemo(
@@ -729,6 +851,34 @@ export function CanonicalModelWorkbench({
     </div>
   ) : null;
 
+  const interactionDocument = interactionQuery.data?.available ? interactionQuery.data.annotations : null;
+  useEffect(() => {
+    setInteractionView(initialInteractionViewState(interactionDocument));
+  }, [interactionDocument, recordId]);
+
+  const urdfLinkNames = useMemo(
+    () => new Set((urdfSpec?.links ?? []).map((link) => link.name)),
+    [urdfSpec],
+  );
+  const interactionOverlay = useMemo(
+    () =>
+      interactionPanelActive
+        ? buildInteractionOverlaySpec(interactionDocument, interactionView, urdfLinkNames)
+        : null,
+    [interactionDocument, interactionPanelActive, interactionView, urdfLinkNames],
+  );
+  const interactionContent = recordId ? (
+    <InteractionPanel
+      response={interactionQuery.data}
+      loading={interactionQuery.isPending}
+      error={interactionQuery.error ? String(interactionQuery.error.message ?? interactionQuery.error) : null}
+      state={interactionView}
+      onStateChange={setInteractionView}
+      onActiveChange={setInteractionPanelActive}
+      onPreviewJoint={setJointValue}
+    />
+  ) : undefined;
+
   useEffect(() => {
     setModelLoadState({
       loading: false,
@@ -738,15 +888,36 @@ export function CanonicalModelWorkbench({
     });
   }, [selectionKey]);
 
+  const simulationContent = recordId ? (
+    <SimulationPanel
+      product={interactionProduct}
+      recordId={recordId}
+      urdfSpec={urdfSpec}
+      activeSimId={playback?.simId ?? null}
+      loadingSimId={loadingSimId}
+      playbackError={playbackError}
+      onPlay={handlePlaySimulation}
+      onStop={handleStopSimulation}
+    />
+  ) : undefined;
+  const viewportPlayback = useMemo(
+    () => (playback ? { data: playback.data, clock: playback.clock, title: playback.title } : null),
+    [playback],
+  );
+
   const inspectorContext: CanonicalModelInspectorContext = {
     urdfSpec,
     jointValues: displayedJointValues,
-    onJointChange: setJointValue,
+    onJointChange: handleJointChange,
     onResetAll: resetAll,
     renderOptions: inspectorRenderOptions,
     onRenderOptionChange: handleRenderOptionChange,
     onSnapshot: snapshotExporter,
     collisionSupport,
+    interactionContent,
+    physicsSummary,
+    simulationContent,
+    jointsLocked: playback !== null,
   };
   const hasViewportOverride = viewportOverride !== undefined;
   const missingArtifactsProductLabel =
@@ -770,12 +941,15 @@ export function CanonicalModelWorkbench({
               selectionKey={selectionKey}
               jointPoseSignal={displayedJointValues}
               renderOptions={renderOptions}
+              interactionOverlay={interactionOverlay}
+              liquids={physicsSummary?.liquids ?? null}
+              simulationPlayback={viewportPlayback}
+              onCloseSimulation={handleStopSimulation}
               onUrdfSpecChange={handleUrdfSpecChange}
               onInvalidateReady={handleViewportInvalidateReady}
               onSnapshotReady={handleSnapshotReady}
               onLoadStateChange={setModelLoadState}
               overlayNotice={viewportNotice}
-              allowLocalUsdFile={allowLocalUsdFile}
               disabledOverlay={
                 missingArtifactsState ? (
                   <MissingArtifactsOverlay

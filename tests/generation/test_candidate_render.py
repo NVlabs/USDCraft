@@ -27,8 +27,13 @@ from tests.generation.provider.test_harness import _call, _ScriptedClient, _work
 from tests.generation.provider.test_tools import _patch
 from usdcraft.generation.candidate_render import render_candidate
 from usdcraft.generation.provider_tools import GenerationToolExecutor, build_generation_tool_schemas
-from usdcraft.generation.render_service import CandidateRenderService, request_candidate_render
+from usdcraft.generation.render_service import (
+    CONFIG,
+    CandidateRenderService,
+    request_candidate_render,
+)
 from usdcraft.pipeline.provider import ProviderHarness, ProviderToolResult
+from usdcraft.render.service import request_candidate_render as request_render
 
 
 def _render(request):
@@ -63,6 +68,57 @@ def test_render_preserves_camera_pose_and_reports_backend(tmp_path):
         with pytest.raises(ValueError):
             render_candidate(tmp_path, out_dir=tmp_path / "bad", renderer=renderer, **kwargs)
     assert len(seen) == 1
+
+
+def _render_views(request):
+    request.out_dir.mkdir(parents=True, exist_ok=True)
+    images = []
+    for name, azimuth, elevation in request.views:
+        path = request.out_dir / f"{name}.png"
+        Image.new("RGB", (32, 32), "red").save(path)
+        bounds = {"min": [0.0, -0.03, 0.0], "max": [0.15, 0.03, 0.08]}
+        camera = {"azimuthDeg": azimuth, "elevationDeg": elevation, "bounds": bounds}
+        images.append({"name": name, "path": str(path), "camera": camera})
+    legend = {"shoe/sole": "#2cdd60", "shoe/upper": "#ce2cdd"}
+    return SimpleNamespace(
+        images=images,
+        image_paths=[Path(i["path"]) for i in images],
+        backend="test",
+        capabilities={},
+        parts_legend=legend if request.profile == "inspect-parts" else None,
+    )
+
+
+def test_render_modes_sheet_and_focus_reach_the_renderer(tmp_path):
+    (tmp_path / "model.urdf").write_text("<robot/>")
+    seen = []
+
+    def renderer(request):
+        seen.append(request)
+        return _render_views(request)
+
+    single = render_candidate(tmp_path, out_dir=tmp_path / "one", renderer=renderer)
+    assert seen[-1].profile == "inspect-pbr" and seen[-1].focus is None
+    assert Image.open(single["images"][0]).height > 32  # caption strip below the view
+    assert single["views"][0]["bounds_m"]["max"] == [0.15, 0.03, 0.08]
+
+    sheet = render_candidate(
+        tmp_path,
+        out_dir=tmp_path / "sheet",
+        mode="shape",
+        sheet=True,
+        focus="toe_cap",
+        renderer=renderer,
+    )
+    assert seen[-1].profile == "inspect-shape" and seen[-1].focus == "toe_cap"
+    assert [v[0] for v in seen[-1].views] == ["author", "front", "side", "top"]
+    assert len(sheet["images"]) == 1 and Image.open(sheet["images"][0]).width > 32
+
+    parts = render_candidate(tmp_path, out_dir=tmp_path / "parts", mode="parts", renderer=renderer)
+    assert parts["parts_legend"] == {"shoe/sole": "#2cdd60", "shoe/upper": "#ce2cdd"}
+    for kwargs in ({"mode": "wireframe"}, {"focus": " "}):
+        with pytest.raises(ValueError):
+            render_candidate(tmp_path, out_dir=tmp_path / "bad", renderer=renderer, **kwargs)
 
 
 @pytest.mark.parametrize("render_fails", [False, True])
@@ -160,7 +216,7 @@ def test_codex_host_roundtrip_cli_paths_and_failure(tmp_path, monkeypatch, capsy
 
     def render(_self, request):
         seen.append(request)
-        return _render(request)
+        return _render_views(request)
 
     monkeypatch.setattr("usdcraft.render.browser.ViewerRenderSession.render", render)
     args = [
@@ -179,6 +235,12 @@ def test_codex_host_roundtrip_cli_paths_and_failure(tmp_path, monkeypatch, capsy
         assert payload["execution"] == "generation_host"
         assert Path(payload["images"][0]).is_file()
         assert seen[0].joint_positions == {"slide": 0.2} and seen[0].views[0][1] == 10
+        assert seen[0].profile == "inspect-pbr" and len(seen[0].views) == 1
+        sheet_args = [*args[:3], str(tmp_path / "author_feedback/sheet"), *args[4:]]
+        assert main([*sheet_args, "--mode", "shape", "--sheet", "--focus", "slider"]) == 0
+        capsys.readouterr()
+        assert seen[-1].profile == "inspect-shape" and seen[-1].focus == "slider"
+        assert len(seen[-1].views) == 4
         assert main([*args, "--joint", "bad=1"]) == 1
         assert "Unknown joints" in capsys.readouterr().err
         for asset_dir, output in [
@@ -189,6 +251,16 @@ def test_codex_host_roundtrip_cli_paths_and_failure(tmp_path, monkeypatch, capsy
                 request_candidate_render(
                     asset_dir, out_dir=output, azimuth=0, elevation=0, joint_positions={}
                 )
+        with pytest.raises(RuntimeError, match="Render options"):
+            request_render(
+                build,
+                out_dir=tmp_path / "author_feedback/y",
+                config=CONFIG,
+                azimuth=0,
+                elevation=0,
+                joint_positions={},
+                options={"output_root": "/"},
+            )
         with pytest.raises(ValueError, match="inside"):
             request_candidate_render(
                 build,
@@ -261,3 +333,34 @@ def test_combined_validation_tracks_revision_and_diagnostic_failure(
         assert not executor.execute(
             "finish_generation", {"status": "complete", "summary": "done"}
         ).payload["ok"]
+
+
+def test_views_carry_a_hint_and_runs_report_what_was_inspected(tmp_path):
+    from usdcraft.generation.candidate_render import inspection_summary
+
+    (tmp_path / "model.urdf").write_text(
+        "<robot><link name='shoe'><visual/><visual/><visual/></link></robot>"
+    )
+    feedback = tmp_path / "author_feedback"
+    first = render_candidate(tmp_path, out_dir=feedback / "a", renderer=_render_views)
+    assert "sheet=true" in first["inspection_hint"] and "mode='parts'" in first["inspection_hint"]
+    render_candidate(
+        tmp_path,
+        out_dir=feedback / "b",
+        mode="parts",
+        sheet=True,
+        focus="tab",
+        renderer=_render_views,
+    )
+    assert inspection_summary(feedback) == {
+        "views": 2,
+        "modes": {"material": 1, "parts": 1},
+        "sheets": 1,
+        "focused": 1,
+    }
+    assert inspection_summary(tmp_path / "missing") == {
+        "views": 0,
+        "modes": {},
+        "sheets": 0,
+        "focused": 0,
+    }

@@ -951,6 +951,24 @@ def test_reconstruction_detail_reads_the_recorded_guidance(
     assert detail.request_prompt == "custom"
 
 
+def test_reconstruction_detail_shows_the_declared_simulation_fidelity(tmp_path: Path) -> None:
+    _write_reconstruction_record(tmp_path, agent_harness="codex")
+    store = create_app(repo_root=tmp_path).state.reconstruction_record_store
+    detail = store.detail("rec_reconstruction_001")
+    assert detail is not None and detail.summary.simulation_fidelity is None
+
+    record_path = tmp_path / "data/records/rec_reconstruction_001/record.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["simulation_fidelity"] = "reduced_order"
+    record["simulation_limitations"] = ["latch spring authored as a fixed stop"]
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    detail = store.detail("rec_reconstruction_001")
+    assert detail is not None
+    fidelity = detail.summary.simulation_fidelity
+    assert fidelity is not None and fidelity.fidelity == "reduced_order"
+    assert fidelity.limitations == ["latch spring authored as a fixed stop"]
+
+
 def test_reconstruction_detail_distinguishes_no_guidance_from_an_unrecorded_field(
     tmp_path: Path,
 ) -> None:

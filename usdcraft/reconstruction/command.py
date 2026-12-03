@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Mapping, cast
 
+from storage.layout import StorageLayout
 from storage.record_mutations import recover_pending_promotions
 from storage.repo import StorageRepo
 from usdcraft._images import validate_decodable_image
@@ -32,6 +33,7 @@ from usdcraft.pipeline.codex import ProcessRunner
 from usdcraft.pipeline.contracts import CodexCompletionStatus, CodexRunResult, CodexRuntimeSelection
 from usdcraft.pipeline.execution import compile_author_output
 from usdcraft.pipeline.hashing import sha256_bytes, sha256_file
+from usdcraft.pipeline.refusal import AuthorBlockedError, write_refusal
 from usdcraft.pipeline.runtime import _codex_executable, current_main_codex_runtime
 from usdcraft.reconstruction.author import run_reconstruction_author
 from usdcraft.reconstruction.contract import (
@@ -39,6 +41,7 @@ from usdcraft.reconstruction.contract import (
     ReconstructionInputIdentity,
     ReconstructionPreflight,
     ReconstructionRequest,
+    resolve_photo_evidence,
 )
 from usdcraft.reconstruction.diagnostic_cli import read_axial_payloads
 from usdcraft.reconstruction.isolation import write_retain_all_subject_isolation
@@ -83,6 +86,7 @@ from usdcraft.reconstruction.workspace import (
     create_reconstruction_run_workspace,
 )
 from usdcraft.stagetime import STAGE_TRACE_FILENAME, StageTimer
+from usdcraft.training.record import annotate_promoted_record
 
 PIPELINE_LABEL = "Reconstruction Codex"
 AXIAL_PAYLOAD_DIRNAME = "axial_checks"
@@ -96,11 +100,49 @@ class ReconstructionInputChangedError(RuntimeError):
     pass
 
 
-class ReconstructionBlockedError(RuntimeError):
-    def __init__(self, summary: str, workspace_dir: Path) -> None:
-        super().__init__(f"Codex Reconstruction reported a blocker: {summary} ({workspace_dir})")
-        self.summary = summary
-        self.workspace_dir = workspace_dir
+class ReconstructionBlockedError(AuthorBlockedError):
+    def __init__(
+        self, summary: str, workspace_dir: Path, *, refusal_path: Path | None = None
+    ) -> None:
+        super().__init__(
+            f"Codex Reconstruction reported a blocker: {summary} ({workspace_dir})",
+            summary=summary,
+            workspace_dir=workspace_dir,
+            refusal_path=refusal_path,
+        )
+
+
+def record_reconstruction_refusal(
+    preflight: ReconstructionPreflight,
+    run_workspace: ReconstructionRunWorkspace,
+    *,
+    arm: str,
+    reason: str,
+    model: str | None,
+    reasoning_effort: str | None,
+    workspace_dir: Path,
+) -> Path | None:
+    """Write the non-canonical refusal note of one blocked Reconstruction run (both arms)."""
+
+    request = preflight.request
+    return write_refusal(
+        StorageLayout(request.repo_root).refusals_dir("reconstruction"),
+        product="reconstruction",
+        arm=arm,
+        run_id=run_workspace.run_id,
+        request={
+            "prompt": request.prompt,
+            "source_path": request.source_path,
+            "semantic_image_path": request.semantic_image_path,
+            "photo_evidence_path": request.photo_evidence_path,
+            "guidance": request.guidance,
+            "label": request.label,
+        },
+        reason=reason,
+        model=model,
+        reasoning_effort=reasoning_effort,
+        workspace_dir=workspace_dir,
+    )
 
 
 class ReconstructionPreprocessingBlockedError(RuntimeError):
@@ -289,6 +331,25 @@ def _verify_frozen_inputs(
             raise ReconstructionInputChangedError(
                 f"Frozen Reconstruction {label} changed after approval: {path}"
             )
+    if preflight.photo_evidence:
+        for expected in preflight.photo_evidence:
+            frozen_path = (
+                frozen.photo_evidence_dir / expected.path.name
+                if frozen.photo_evidence_dir is not None
+                else None
+            )
+            frozen_identity = (
+                ReconstructionInputIdentity.from_path(frozen_path)
+                if frozen_path is not None and frozen_path.is_file()
+                else None
+            )
+            if frozen_identity is None or (frozen_identity.sha256, frozen_identity.byte_count) != (
+                expected.sha256,
+                expected.byte_count,
+            ):
+                raise ReconstructionInputChangedError(
+                    f"Frozen Reconstruction photo evidence changed after approval: {frozen_path}"
+                )
     if not frozen.manifest_path.is_file():
         raise ReconstructionInputChangedError(
             f"Frozen Reconstruction input manifest disappeared: {frozen.manifest_path}"
@@ -395,6 +456,7 @@ def _build_reconstruction_preprocessing(
                         model=request.runtime.model_id,
                         reasoning_effort=request.runtime.reasoning_effort,
                         executable=preflight.codex_executable,
+                        target_outlined=request.semantic_target_outlined,
                     )
         except ImageObservationError as exc:
             preprocessing_warnings.append(
@@ -525,7 +587,8 @@ def preflight_reconstruction(
     scaffold_path: Path | None = None,
     environ: Mapping[str, str] | None = None,
     codex_home: Path | None = None,
-    image_observation: bool = True,
+    image_observation: bool = False,
+    photo_evidence: Path | None = None,
 ) -> ReconstructionPreflight:
     """Build one zero-write Codex-arm Reconstruction plan and validate the complete source closure.
 
@@ -558,6 +621,7 @@ def preflight_reconstruction(
         guidance=guidance,
         prompt=prompt,
         mesh_cleanup=bool(mesh_cleanup),
+        photo_evidence_path=photo_evidence,
     )
     validate_decodable_image(
         request.semantic_image_path,
@@ -584,6 +648,7 @@ def preflight_reconstruction(
         python_executable=str(Path(sys.executable).expanduser().absolute()),
         keep_workspace=bool(keep_workspace),
         fingerprint="",
+        photo_evidence=resolve_photo_evidence(request),
     )
     return replace(draft, fingerprint=fingerprint_reconstruction_preflight(draft))
 
@@ -620,6 +685,7 @@ def resolve_reconstruction_scale(
             semantic_image_path=request.semantic_image_path,
             request_text=request.prompt or "",
             label=request.label,
+            target_outlined=request.semantic_target_outlined,
             model=request.model,
             reasoning_effort=request.reasoning_effort,
             executable=preflight.codex_executable,
@@ -732,7 +798,20 @@ def execute_reconstruction_author(
             process_runner=process_runner,
         )
     if codex_result.final_message.status is CodexCompletionStatus.BLOCKED:
-        raise ReconstructionBlockedError(codex_result.final_message.summary, workspace.root)
+        summary = codex_result.final_message.summary
+        raise ReconstructionBlockedError(
+            summary,
+            workspace.root,
+            refusal_path=record_reconstruction_refusal(
+                preflight,
+                run_workspace,
+                arm="codex",
+                reason=summary,
+                model=preflight.request.runtime.model_id,
+                reasoning_effort=preflight.request.runtime.reasoning_effort,
+                workspace_dir=workspace.root,
+            ),
+        )
 
     artifacts = compile_author_output(workspace, timer, compile_runner=compile_model)
     runtime_report: dict[str, object] = {
@@ -874,6 +953,7 @@ def execute_reconstruction(
         )
         raise
 
+    warnings.extend(annotate_promoted_record(resolved.request.repo_root, record_dir.name))
     retained = cleanup_completed_workspaces(
         run_workspace, workspace, keep_workspace=resolved.keep_workspace, warnings=warnings
     )
@@ -894,6 +974,7 @@ __all__ = [
     "ReconstructionApprovalError",
     "ReconstructionAuthorResult",
     "ReconstructionBlockedError",
+    "record_reconstruction_refusal",
     "ReconstructionFailureContext",
     "ReconstructionInputChangedError",
     "ReconstructionPreprocessingBlockedError",

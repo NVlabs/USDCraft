@@ -1041,21 +1041,18 @@ def test_generation_single_passes_api_style_only_when_not_default(
     assert calls[1]["api_style"] == "chat-completions"
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
+def test_codex_commands_have_no_time_turn_or_protocol_options() -> None:
+    commands = (
         ["generation-codex", "lamp"],
+        ["generation-codex-batch", "jobs.csv"],
         ["reconstruction-codex", "source.glb", "--image", "image.png"],
         ["reconstruction-codex-batch", "jobs.csv"],
-    ],
-)
-@pytest.mark.parametrize("flag", ["--timeout", "--run-timeout", "--max-turns", "--api-style"])
-def test_codex_commands_have_no_time_turn_or_protocol_options(
-    command: list[str], flag: str
-) -> None:
-    with pytest.raises(SystemExit) as exc_info:
-        usdcraft_cli.main([*command, flag, "60"])
-    assert exc_info.value.code == 2
+    )
+    for command in commands:
+        for flag in ("--timeout", "--run-timeout", "--max-turns", "--api-style"):
+            with pytest.raises(SystemExit) as exc_info:
+                usdcraft_cli.main([*command, flag, "60"])
+            assert exc_info.value.code == 2, (command, flag)
 
 
 def test_codex_single_run_result_identifies_pipeline_and_provider(
@@ -1106,6 +1103,7 @@ def test_compile_prints_backend_entries_and_loads_the_repository_env(
             asset_usda_path=output_dir / "isaac" / "asset.usda",
             usdz_path=output_dir / "model.usdz",
             report_path=output_dir / "compile_report.json",
+            warnings=("Collision mesh 'mesh': dropped 1 zero-volume sliver component",),
         )
 
     monkeypatch.setattr("usdcraft.compile.compile_model", fake_compile)
@@ -1125,6 +1123,7 @@ def test_compile_prints_backend_entries_and_loads_the_repository_env(
         "asset_usda",
         "usdz",
         "report",
+        "warning",
     ]
     # compile loads the repository .env exactly like every other command.
     assert loaded["timeout"] == "123"
@@ -1166,22 +1165,6 @@ RUN_COMMANDS = (
     "reconstruction-batch",
     "reconstruction-codex-batch",
 )
-
-
-def test_every_run_command_has_one_keep_workspace_flag_and_wording() -> None:
-    parser = usdcraft_cli._build_parser()
-    subparsers = next(
-        action for action in parser._actions if isinstance(action, argparse._SubParsersAction)
-    )
-    helps = set()
-    for name in RUN_COMMANDS:
-        options = {
-            option: action
-            for action in subparsers.choices[name]._actions
-            for option in action.option_strings
-        }
-        helps.add(options["--keep-workspace"].help)
-    assert helps == {usdcraft_cli._KEEP_WORKSPACE_HELP}
 
 
 def test_every_public_option_has_help() -> None:

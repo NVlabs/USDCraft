@@ -319,12 +319,12 @@ time.sleep(30)
             [sys.executable, "-c", script],
             stdin_text="",
             cwd=tmp_path,
-            timeout_seconds=5,
+            timeout_seconds=1.5,
             env=os.environ,
         )
         import time
 
-        deadline = time.monotonic() + 4
+        deadline = time.monotonic() + 1.5
         stdout = tmp_path / ".codex-run/stdout.jsonl"
         stderr = tmp_path / ".codex-run/stderr.log"
         while time.monotonic() < deadline:
@@ -336,7 +336,7 @@ time.sleep(30)
         assert "waiting for response" in stderr.read_text()
         (tmp_path / "release").touch()
         with pytest.raises(subprocess.TimeoutExpired) as caught:
-            # Past the 5 s process deadline; the child itself would sleep 30 s more.
+            # Past the 1.5 s process deadline; the child itself would sleep 30 s more.
             future.result(timeout=15)
     assert caught.value.output == stdout.read_text()
     assert caught.value.stderr == stderr.read_text()

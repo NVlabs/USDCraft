@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Canonical review render profiles (A2+ point 3).
+ * Canonical review render profiles.
  *
  * A profile pins every renderer state that could make "what the reviewer saw"
  * differ from "what the user sees": lighting quality, PMREM environment,
@@ -34,7 +34,13 @@
  *   reflectance (a mirror finish can hide geometry).
  */
 
-export type ReviewProfileId = 'review-pbr' | 'review-shape' | 'review-parts';
+export type ReviewProfileId =
+  | 'review-pbr'
+  | 'review-shape'
+  | 'review-parts'
+  | 'inspect-pbr'
+  | 'inspect-shape'
+  | 'inspect-parts';
 
 export interface ReviewProfile {
   id: ReviewProfileId;
@@ -44,6 +50,8 @@ export interface ReviewProfile {
   clayOverride: boolean;
   /** Override every visual with one flat unlit colour per URDF link (part identification). */
   partsColourOverride: boolean;
+  /** What one parts colour stands for: a URDF link, or each authored visual of a link. */
+  partsColourBy: 'link' | 'visual';
   /** useThreeScene lighting quality (fancy = studio rig + shadows). */
   fancyGraphics: boolean;
   /** PMREM environment map (the only reflection source for metals). */
@@ -55,19 +63,35 @@ export interface ReviewProfile {
   pixelRatio: 1;
   /** Grid/axis/edges/overlays are always disabled in review renders. */
   helpers: false;
+  /** Backdrop colour (hex for Three). */
+  background: number;
 }
+
+/**
+ * Backdrop of every review render (hex for Three). Pinned independently of the interactive
+ * Viewer's light viewport so review evidence images keep their established dark backdrop.
+ */
+export const REVIEW_BACKGROUND = 0x0b0e0b;
+
+/**
+ * Backdrop of the Author's inspection renders: a light, slightly cool neutral grey that keeps
+ * dark materials (black fabric, rubber) and light ones (white plastic, clay) separable from it.
+ */
+export const INSPECT_BACKGROUND = 0xc9cfd6;
 
 export const REVIEW_PBR: ReviewProfile = {
   id: 'review-pbr',
   authoredPbr: true,
   clayOverride: false,
   partsColourOverride: false,
+  partsColourBy: 'link',
   fancyGraphics: true,
   environment: true,
   shadows: true,
   fovDeg: 35,
   pixelRatio: 1,
   helpers: false,
+  background: REVIEW_BACKGROUND,
 };
 
 export const REVIEW_SHAPE: ReviewProfile = {
@@ -75,12 +99,14 @@ export const REVIEW_SHAPE: ReviewProfile = {
   authoredPbr: false,
   clayOverride: true,
   partsColourOverride: false,
+  partsColourBy: 'link',
   fancyGraphics: true,
   environment: true,
   shadows: true,
   fovDeg: 35,
   pixelRatio: 1,
   helpers: false,
+  background: REVIEW_BACKGROUND,
 };
 
 /**
@@ -96,24 +122,44 @@ export const REVIEW_PARTS: ReviewProfile = {
   authoredPbr: false,
   clayOverride: false,
   partsColourOverride: true,
+  partsColourBy: 'link',
   fancyGraphics: true,
   environment: true,
   shadows: false,
   fovDeg: 35,
   pixelRatio: 1,
   helpers: false,
+  background: REVIEW_BACKGROUND,
 };
 
 /**
- * Backdrop of every review render (hex for Three). Pinned independently of the interactive
- * Viewer's light viewport so review evidence images keep their established dark backdrop.
+ * inspect-*: the Author's view of its own candidate. Same lighting, materials and camera as the
+ * matching review profile, on the light inspection backdrop.
  */
-export const REVIEW_BACKGROUND = 0x0b0e0b;
+export const INSPECT_PBR: ReviewProfile = {
+  ...REVIEW_PBR,
+  id: 'inspect-pbr',
+  background: INSPECT_BACKGROUND,
+};
+export const INSPECT_SHAPE: ReviewProfile = {
+  ...REVIEW_SHAPE,
+  id: 'inspect-shape',
+  background: INSPECT_BACKGROUND,
+};
+export const INSPECT_PARTS: ReviewProfile = {
+  ...REVIEW_PARTS,
+  id: 'inspect-parts',
+  partsColourBy: 'visual',
+  background: INSPECT_BACKGROUND,
+};
 
 export const REVIEW_PROFILES: Record<ReviewProfileId, ReviewProfile> = {
   'review-pbr': REVIEW_PBR,
   'review-shape': REVIEW_SHAPE,
   'review-parts': REVIEW_PARTS,
+  'inspect-pbr': INSPECT_PBR,
+  'inspect-shape': INSPECT_SHAPE,
+  'inspect-parts': INSPECT_PARTS,
 };
 
 /**

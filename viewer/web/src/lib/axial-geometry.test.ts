@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { excessBoxes, faceUvToWorld } from "./axial-geometry";
+import { excessBoxes } from "./axial-geometry";
 import type { AxialGeometry } from "./types";
 
 const geometry: AxialGeometry = {
@@ -31,13 +31,6 @@ const geometry: AxialGeometry = {
 };
 
 describe("axial geometry for the viewport overlay", () => {
-  it("lifts face readings onto the envelope plane of that face", () => {
-    expect(faceUvToWorld("-Y", [0.2, 0.3], geometry.grid_bounds_min_xyz_m, geometry.grid_bounds_max_xyz_m)).toEqual([0.2, -0.5, 0.3]);
-    expect(faceUvToWorld("+Z", [0.0, 0.1], geometry.grid_bounds_min_xyz_m, geometry.grid_bounds_max_xyz_m)).toEqual([0.0, 0.1, 0.8]);
-    expect(faceUvToWorld("+X", [-0.1, 0.4], geometry.grid_bounds_min_xyz_m, geometry.grid_bounds_max_xyz_m)).toEqual([1, -0.1, 0.4]);
-    expect(faceUvToWorld("??", [0, 0], geometry.grid_bounds_min_xyz_m, geometry.grid_bounds_max_xyz_m)).toBeNull();
-  });
-
   it("builds excess boxes", () => {
     const boxes = excessBoxes(geometry);
     expect(boxes[0].center).toEqual([0.95, 0, 0.225]);

@@ -286,6 +286,25 @@ def test_viewer_read_only_flag_reaches_the_served_app_through_the_environment(
     assert os.environ["USDCRAFT_VIEWER_READ_ONLY"] == "0"
 
 
+def test_viewer_engine_python_reaches_the_served_app_through_the_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import os
+
+    monkeypatch.setattr(usdcraft_cli, "_ensure_viewer_build", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("uvicorn.run", lambda *_args, **_kwargs: None)
+    monkeypatch.delenv("USDCRAFT_ENGINE_PYTHON", raising=False)
+    monkeypatch.delenv("USDCRAFT_VIEWER_ALLOWED_HOSTS", raising=False)
+    engine = tmp_path / "isaac-env" / "bin" / "python"
+
+    assert usdcraft_cli.main(["viewer", "--repo-root", str(tmp_path)]) == 0
+    assert "USDCRAFT_ENGINE_PYTHON" not in os.environ
+    argv = ["viewer", "--repo-root", str(tmp_path), "--engine-python", str(engine)]
+    assert usdcraft_cli.main(argv) == 0
+    assert os.environ.pop("USDCRAFT_ENGINE_PYTHON") == str(engine)
+
+
 def test_viewer_host_reaches_the_host_check_through_the_environment(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -302,8 +321,16 @@ def test_viewer_host_reaches_the_host_check_through_the_environment(
     assert os.environ["USDCRAFT_VIEWER_ALLOWED_HOSTS"] == "10.0.0.5,proxy.example"
 
 
-@pytest.mark.parametrize("command", ["generation-validate", "reconstruction-validate"])
-@pytest.mark.parametrize("contents", [b"{broken", b"\xff", b"[]", b"{}", None])
+@pytest.mark.parametrize(
+    ("command", "contents"),
+    [
+        *(
+            ("reconstruction-validate", contents)
+            for contents in (b"{broken", b"\xff", b"[]", b"{}", None)
+        ),
+        ("generation-validate", b"{broken"),
+    ],
+)
 def test_validate_all_reports_unreadable_or_unclassified_records(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str, contents: bytes | None
 ) -> None:

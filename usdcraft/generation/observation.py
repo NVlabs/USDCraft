@@ -21,7 +21,7 @@ image and returns one schema-validated semantic inventory of the depicted primar
 engine — schema, deterministic validation, prompt rendering, publishing and the Codex transport —
 lives in :mod:`usdcraft.pipeline.observation`; this module owns only the Generation task wording (an
 inspiration reading, not an evidence reading), the single-image input, the scope strings, and the
-NVIDIA Provider transport. The inventory is an auditable external first reading for the Generation
+Provider transport. The inventory is an auditable external first reading for the Generation
 Author, never binding: the request text wins for presence and the Author is free to deviate where
 the request or category coherence requires. A failed or blocked observation degrades the run to
 an Author-only reading with a warning; text-only runs skip the stage entirely.

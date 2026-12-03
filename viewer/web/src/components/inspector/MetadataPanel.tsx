@@ -143,6 +143,28 @@ export function MetadataPanelContent({
 
         <RunSettings rows={presentation.runSettings} />
 
+        {presentation.simulationFidelity != null ? (
+          <section data-simulation-fidelity={presentation.simulationFidelity}>
+            <SectionLabel>Simulation</SectionLabel>
+            <Property
+              label="Simulation fidelity"
+              value={presentation.simulationFidelity.replaceAll("_", " ")}
+            />
+            {presentation.simulationLimitations.length > 0 ? (
+              <div className="prop-row-stacked">
+                <span className="prop-label">Limitations</span>
+                <ul className="prop-value list-disc space-y-0.5 pl-4">
+                  {presentation.simulationLimitations.map((limitation) => (
+                    <li key={limitation} className="break-words">
+                      {limitation}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
         <section>
           <SectionLabel>{presentation.runtimeHeading}</SectionLabel>
           <Property label="Provider" value={presentation.provider ?? "--"} />

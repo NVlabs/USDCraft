@@ -42,6 +42,10 @@ _COMMON_DOCS = (
     Path("sdk/_docs/common/00_quickstart.md"),
     Path("sdk/_docs/common/10_errors.md"),
     Path("sdk/_docs/common/20_core_types.md"),
+    Path("sdk/_docs/common/21_dynamic_rods.md"),
+    Path("sdk/_docs/common/22_dynamic_surfaces.md"),
+    Path("sdk/_docs/common/23_dynamic_volumes.md"),
+    Path("sdk/_docs/common/24_deformable_attachments.md"),
     Path("sdk/_docs/common/30_articulated_object.md"),
     Path("sdk/_docs/common/40_assets.md"),
     Path("sdk/_docs/common/50_placement.md"),
@@ -66,6 +70,7 @@ _BASE_DOCS = (
     Path("sdk/_docs/base/53_sdf_organic_blending.md"),
     Path("sdk/_docs/base/54_decals_and_labels.md"),
     Path("sdk/_docs/base/55_common_assemblies.md"),
+    Path("sdk/_docs/base/56_soft_goods.md"),
 )
 
 _CADQUERY_DOCS = (
@@ -83,7 +88,7 @@ SDK_PROFILES: dict[str, SdkProfile] = {
     "sdk": SdkProfile(
         package_name="sdk",
         scaffold_path=Path("scaffold.py"),
-        docs_full=_COMMON_DOCS[:4] + _BASE_DOCS + _CADQUERY_DOCS + _COMMON_DOCS[4:],
+        docs_full=_COMMON_DOCS[:8] + _BASE_DOCS + _CADQUERY_DOCS + _COMMON_DOCS[8:],
     ),
 }
 

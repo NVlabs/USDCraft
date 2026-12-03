@@ -26,6 +26,7 @@ from usdcraft.generation.contract import GenerationImageRole, GenerationInputKin
 from usdcraft.generation.workspace import GenerationWorkspace
 from usdcraft.pipeline.policy import (
     render_flexible_member_bullets,
+    render_interaction_declaration_bullets,
     render_mechanical_authoring_bullets,
 )
 from usdcraft.pipeline.sdk_context import (
@@ -111,8 +112,9 @@ def build_generation_prompt(
         "remaining limitations and any unavailable diagnostics. Summarize concrete inspected "
         "features and corrections or justified uncertainty, rather than only listing rendered "
         "views. A render failure is a tool "
-        "limitation to report, not a reason to discard a valid model. Return `blocked` only for "
-        f"a concrete request or SDK limitation that editing `model.py` cannot fix.{budget}"
+        "limitation to report, not a reason to discard a valid model. Name every behavior in "
+        "`simulation_limitations` among the remaining limitations, as the unsupported-behavior "
+        f"rule asks.{budget}"
     )
 
     check_text = _render_command(check_command)
@@ -126,10 +128,17 @@ def build_generation_prompt(
     else:
         image_evidence_scope = (
             "For properties the text leaves unspecified, use high-confidence image cues for "
-            "parts, counts, arrangement, appearance and motion. An external observation inventory "
-            "is advisory: verify uncertain entries and revise names, counts, grouping and "
-            "attachments against the image and the request."
+            "parts, counts, arrangement, appearance and motion. Take each material color from "
+            "the image: read it where the object is lit, away from shadows, highlights and "
+            "reflections, and keep the hue and saturation seen there. For dim or tinted "
+            "lighting, scale all three channels together rather than choosing a purer color; "
+            "a color word in the request names the hue family, not a saturated swatch."
         )
+        if image_observation_text is not None:
+            image_evidence_scope += (
+                " An external observation inventory is advisory: verify uncertain entries and "
+                "revise names, counts, grouping and attachments against the image and the request."
+            )
         image_section = (
             "One reference image is attached. The goal is THE object it depicts — the same "
             "individual, not merely a member of its category: match the individual's parts, "
@@ -150,35 +159,57 @@ def build_generation_prompt(
         )
 
     verification_lines: list[str] = []
-    if check_text is not None:
+    if reference_access == "provider_tools":
         verification_lines.append(
-            f"5. Run the model-authored tests and semantic diagnostics with: `{check_text}`. "
-            "This is an authoring-only repair command: inspect every failure in context, fix real "
-            "defects in `model.py`, and rerun it until the intended tests pass. Its result is not "
-            "a canonical artifact or a second Host acceptance gate."
+            "5. Make each substantive edit with `validate: true` on `write_model` or "
+            "`apply_patch`. That one call commits the edit and runs the candidate checkpoint on "
+            "the new revision: the model-authored tests and semantic diagnostics "
+            "(`check_model`), the render-free compile (`compile_model`) and a q=0 candidate "
+            "sheet, stopping at the first check or compile failure. The checkpoint returns under "
+            "`validation` with the sheet attached. Call `validate_model` to rerun the checkpoint "
+            "without an edit. Its check and compile are authoring-only repair feedback, not a "
+            "canonical artifact or a second Host acceptance gate."
         )
-    else:
         verification_lines.append(
-            "5. Execute `run_tests()` through the repository's documented authoring-check command "
-            "when available. Treat the result as repair feedback, never as a canonical Host gate."
-        )
-    if compile_text is not None:
-        verification_lines.append(
-            f"6. Compile without render generation after substantive edits with: "
-            f"`{compile_text}`. This authoring compile exists to expose repairable execution, "
-            "SDK, export, and USD structural errors before the final Host pass. If it reports a "
-            "repairable Python syntax error, SDK/API name or argument error, export error, or "
-            "USD write/open error, inspect the concrete diagnostic, edit `model.py`, and rerun "
-            "the command. Do not stop or report `blocked` while the failure can be repaired in "
+            "6. Inspect every failure in context and fix real defects in `model.py`. For a "
+            "repairable Python syntax error, SDK/API name or argument error, export error, or USD "
+            "write/open error, edit `model.py` from the concrete diagnostic with "
+            "`validate: true`; call `check_model` or `compile_model` alone only to rerun that one "
+            "stage. Do not stop or report `blocked` while the failure can be repaired in "
             "`model.py`."
         )
     else:
-        verification_lines.append(
-            "6. Use the repository's documented model compilation command with rendering disabled "
-            "when available; the Host will independently re-execute `model.py` and verify strict "
-            "SDK/export structure and static USD artifact integrity. Fix and retry every "
-            "repairable Python, SDK/API, export, or USD write/open error before stopping."
-        )
+        if check_text is not None:
+            verification_lines.append(
+                f"5. Run the model-authored tests and semantic diagnostics with: `{check_text}`. "
+                "This is an authoring-only repair command: inspect every failure in context, fix "
+                "real defects in `model.py`, and rerun it until the intended tests pass. Its "
+                "result is not a canonical artifact or a second Host acceptance gate."
+            )
+        else:
+            verification_lines.append(
+                "5. Execute `run_tests()` through the repository's documented authoring-check "
+                "command when available. Treat the result as repair feedback, never as a canonical "
+                "Host gate."
+            )
+        if compile_text is not None:
+            verification_lines.append(
+                f"6. Compile without render generation after substantive edits with: "
+                f"`{compile_text}`. This authoring compile exists to expose repairable execution, "
+                "SDK, export, and USD structural errors before the final Host pass. If it reports "
+                "a repairable Python syntax error, SDK/API name or argument error, export error, "
+                "or USD write/open error, inspect the concrete diagnostic, edit `model.py`, and "
+                "rerun the command. Do not stop or report `blocked` while the failure can be "
+                "repaired in `model.py`."
+            )
+        else:
+            verification_lines.append(
+                "6. Use the repository's documented model compilation command with rendering "
+                "disabled when available; the Host will independently re-execute `model.py` and "
+                "verify strict SDK/export structure and static USD artifact integrity. Fix and "
+                "retry every repairable Python, SDK/API, export, or USD write/open error before "
+                "stopping."
+            )
 
     request_json = json.dumps(
         {
@@ -192,11 +223,15 @@ def build_generation_prompt(
     verification = "\n".join(verification_lines)
     if reference_access == "provider_tools":
         verification += (
-            "\nUse `validate_model` for a complete candidate checkpoint: it runs check, compile "
-            "and a q=0 candidate render in one call, stopping on code/export failure. Use "
-            "individual tools for a specific failure or another view. `ok` reports check/compile "
+            "\nCalls requested together in one turn run in the order given; request independent "
+            "reads (several SDK documents or examples) together. On an edit, `ok` reports that "
+            "the edit was committed and `validation.ran` whether the checkpoint ran (a failed "
+            "edit or a Python syntax error skips it). In a checkpoint, `ok` reports check/compile "
             "success; `diagnostics_complete` reports rendering, not visual quality. "
-            "`validation_state` identifies the model revision covered by each operation. "
+            "`validation_state` identifies the model revision covered by each operation. A "
+            "result too large for the conversation arrives reduced: `result_reduced` lists "
+            "failures and warnings first, long lists and strings keep their head and tail, and "
+            "`read_file` on its `detail_path` returns the complete result. "
             "Inspect returned results and images before choosing a repair, and summarize "
             "final-revision coverage and missing or stale diagnostics when finishing."
         )
@@ -280,12 +315,18 @@ def build_generation_prompt(
     render_access = (
         "Call `render_candidate` with azimuth/elevation in degrees and joints=[{name,position}] "
         "in radians/metres ([] for q=0). On image runs the tool attaches the original reference "
-        "first, then candidate views; `attachment_roles` identifies their distinct roles."
+        "first, then candidate views; `attachment_roles` identifies their distinct roles. "
+        "Set sheet=true to add front, side and top views in one image, mode='shape' for matte "
+        "clay that shows silhouette and form, mode='parts' for one colour per visual with a "
+        "legend, and focus=NAME to frame one part or visual."
         if reference_access == "provider_tools"
         else f"Run `{render_text} build --output author_feedback/view_001 --azimuth 45 "
-        "--elevation 30`. Add `--joint NAME=VALUE` for joint positions in radians/metres. "
-        "Use a distinct output directory per query and open the returned image paths with your "
-        "image-viewing tool. The run-scoped Host handles rendering."
+        "--elevation 30 --sheet`. Add `--joint NAME=VALUE` for joint positions in radians/metres, "
+        "`--sheet` to add front, side and top views in one image, `--mode shape` for matte clay "
+        "that shows silhouette and form, `--mode parts` for one colour per visual with a legend, "
+        "and `--focus NAME` to frame one part or visual. Use a distinct output directory per "
+        "query and open the returned image paths with your image-viewing tool. The run-scoped "
+        "Host handles rendering."
     )
     render_boundary = (
         "- Compile with rendering disabled, then request candidate images through the dedicated "
@@ -295,14 +336,20 @@ def build_generation_prompt(
     image_comparison_step = """7. Inspect the latest compiled candidate for characteristic shape, arrangement, materials,
    openings, thin surfaces, missing parts, unintended gaps and overlap. With an input image,
    compare supported identity and shape cues while accounting for different viewpoints; revise
-   uncertain estimates rather than treating them as measurements. For text-only work, check the
-   requested design and normal-use affordances. Inspect useful joint poses to verify that the
-   functional assembly moves with its control and retains clearance and support. Repair
-   consequential defects, rerun check/compile and reinspect affected views. A PNG path alone is
-   not inspection; read the images. Self-written tests do not independently validate your
-   assumptions or prove visual correctness. Inspect connection surfaces and undersides for
-   flicker, radial streaks or competing coplanar faces; remove duplicate visual surfaces or
-   resolve the physical fit. Collision allowances do not repair visible surface artifacts."""
+   uncertain estimates rather than treating them as measurements. Begin with a sheet: compare the
+   silhouette from each side and the captioned bounds with the intended proportions before
+   refining detail. Before finishing, view the final revision as a sheet in material mode against
+   the request and any reference image; in parts mode when it has three or more visuals, to
+   confirm each sits where intended; in shape mode when dark or busy materials hide the form; and
+   focused on each small functional part (a clasp, tab, button or hinge). Each view's
+   `inspection_hint` names what it leaves unchecked. For text-only work, check the requested
+   design and normal-use affordances. Inspect useful joint poses to verify that the functional
+   assembly moves with its control and retains clearance and support. Repair consequential
+   defects, rerun check/compile and reinspect affected views. A PNG path alone is not inspection;
+   read the images. Self-written tests do not independently validate your assumptions or prove
+   visual correctness. Inspect connection surfaces and undersides for flicker, radial streaks or
+   competing coplanar faces; remove duplicate visual surfaces or resolve the physical fit.
+   Collision allowances do not repair visible surface artifacts."""
     if workspace.input_image_path is not None:
         image_comparison_step += """
    Compare the reference and a q=0 candidate view from a reasonably similar azimuth/elevation
@@ -377,6 +424,7 @@ DELIVERABLE
   required clearance, functional endpoints, and support/load path. Identify the actual movable,
   separable, flexible, and deformable candidates before deciding static versus articulated. A
   component inventory is not sufficient when the resulting object cannot be used normally.
+{render_interaction_declaration_bullets()}
 {render_flexible_member_bullets(product="Generation")}
 - Choose the minimum sufficient articulation for the asset as a whole. Do not make a normal-use
   mechanism FIXED merely because its joint or motion is occluded or visually ambiguous. Conversely,
@@ -387,8 +435,9 @@ DELIVERABLE
   assembled rigid unit may share one Part; use `FIXED` only when separate bodies are genuinely
   bolted, welded, glued, locked, or explicitly requested to stay attached. A real mechanism uses
   the appropriate constrained articulation. An independently graspable, removable, or
-  repositionable object that is supported only by contact must instead be its own `BodyModel.RIGID`
-  Part, connected into the SDK authoring tree with an `ArticulationType.FLOATING` placement edge.
+  repositionable object that is supported only by contact must instead be its own Part
+  (`BodyModel.RIGID`, or a dynamic surface or volume for a soft piece), connected into the SDK
+  authoring tree with an `ArticulationType.FLOATING` placement edge.
   That edge supplies the q=0 pose and URDF fallback only: the USDC exporter authors no USD Joint,
   so gravity, collision, and friction are the entire physical relationship. It takes no axis,
   limits, drive, or joint friction. `model.meta["mode"] = "static"` means there are no internal
@@ -411,14 +460,19 @@ DELIVERABLE
   body's lowest collision point lies on the common ground plane; this exception is never valid for
   shelf stock or another body that should contact an in-asset support.
 - Confirm that the required physical topology is representable before claiming it is sim-ready.
-  The current articulation graph is an open tree: a child has one parent, so closed loops and two
-  independently simulated suspension lines terminating on the same rigid payload are unsupported.
-  Never fake that topology with visual-only links, `flexible_1d`, disconnected bodies, `mimic`, or
+  The articulation graph is a tree: a child has one parent. A closed rigid mechanism (a four-bar
+  or scissor linkage, a toggle clamp's link, a gas strut or hydraulic ram between a frame and the
+  lid or boom it holds) keeps its joints in the tree and closes each loop with
+  `model.close_loop`. An `add_rod` closes its own loop by ending in its own start Part or in a
+  rigid Part already in the tree (two suspension lines onto one payload, marionette strings).
+  Parts that turn or slide in fixed proportion without a link between them (meshing gears, a lead
+  screw and its nut, folding-fan ribs) couple with `mimic` on bounded joints.
+  Never fake that topology with visual-only links, `flexible_1d`, disconnected bodies, or
   `FLOATING`; a legitimate FLOATING placement edge for a genuinely independent body is not a
-  substitute for an unsupported mechanism. Use an honest supported reduced-order carrier only when
-  it preserves the requested gross motion and load behavior, and record
-  `model.meta["simulation_fidelity"] = "reduced_order"`; otherwise report the concrete SDK
-  limitation instead of claiming simulator-ready success.
+  substitute for an unsupported mechanism. A supported reduced-order carrier that preserves the
+  requested gross motion and load behavior is a substitution under the unsupported-behavior rule
+  and is declared there; never claim simulator-ready success for a mechanism the asset does not
+  simulate.
 - Generation authors a standalone reusable asset, not its installation in a consuming scene.
   Explicitly pass `base_mode=BaseMode.FLOATING` when constructing every generated
   `ArticulatedObject`; do not omit the argument or rely on its constructor default. This applies even
@@ -488,9 +542,9 @@ BOUNDARY
 - Do not modify files outside the staging workspace declared under RUN INPUTS.
 - Do not create transport adapters, orchestration roles, or compatibility layers.
 - Your final response must match the supplied JSON schema. Use `complete` only when `model.py` is
-  locally compiled and ready for the mechanical Host gate. Use `blocked` only for a concrete
-  request or SDK limitation that cannot be resolved by editing `model.py`; never use it as a way
-  to hand a repairable authoring or compile error back to the user.
+  locally compiled and ready for the mechanical Host gate. Use `blocked` only as the last outcome
+  of the unsupported-behavior rule, when no usable asset remains after editing `model.py`; never
+  use it as a way to hand a repairable authoring or compile error back to the user.
 
 RUN INPUTS
 Staging workspace: `{workspace.root}`

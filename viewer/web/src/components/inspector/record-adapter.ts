@@ -22,7 +22,12 @@ import type { ProviderApiStyle, RecordTextFile } from "@/lib/types";
 export const BASE_INSPECTOR_TABS = ["inspect", "render", "code", "metadata"] as const;
 
 export type BaseInspectorTab = (typeof BASE_INSPECTOR_TABS)[number];
-export type InspectorPanelTab = BaseInspectorTab | "inputs" | "diagnostics";
+export type InspectorPanelTab =
+  | BaseInspectorTab
+  | "inputs"
+  | "diagnostics"
+  | "interactions"
+  | "simulation";
 
 export type InspectorRecordSummary = {
   record_id: string;
@@ -54,6 +59,7 @@ export type InspectorRecordSummary = {
   has_provenance?: boolean;
   has_cost?: boolean;
   has_traces?: boolean;
+  simulation_fidelity?: Readonly<{ fidelity: string; limitations: readonly string[] }> | null;
 };
 
 export type InspectorTextLoaderOptions = {
@@ -104,6 +110,10 @@ export type InspectorMetadataPresentation = Readonly<{
   materializationStatus: string | null;
   artifacts: readonly InspectorMetadataArtifact[];
   tracesAvailable: boolean;
+  /** The declared simulation fidelity tier; null when the model declares none. */
+  simulationFidelity: string | null;
+  /** Behaviours the asset substitutes, simplifies or leaves out. */
+  simulationLimitations: readonly string[];
 }>;
 
 export type InspectorMetadataPresentationOptions = Readonly<{
@@ -135,12 +145,18 @@ export type RenderOptionsExtraSection = Readonly<{
 export function inspectorTabs(
   includeInputs: boolean,
   includeDiagnostics = false,
+  includeInteractions = false,
+  includeSimulation = false,
 ): readonly InspectorPanelTab[] {
-  if (!includeInputs && !includeDiagnostics) return BASE_INSPECTOR_TABS;
+  if (!includeInputs && !includeDiagnostics && !includeInteractions && !includeSimulation) {
+    return BASE_INSPECTOR_TABS;
+  }
   return [
     "inspect",
     "render",
     "code",
+    ...(includeInteractions ? (["interactions"] as const) : []),
+    ...(includeSimulation ? (["simulation"] as const) : []),
     ...(includeInputs ? (["inputs"] as const) : []),
     ...(includeDiagnostics ? (["diagnostics"] as const) : []),
     "metadata",
@@ -211,5 +227,7 @@ export function buildInspectorMetadataPresentation(
     materializationStatus: summary.materialization_status ?? null,
     artifacts: options.artifacts ?? defaultArtifacts(summary),
     tracesAvailable: summary.has_traces === true,
+    simulationFidelity: summary.simulation_fidelity?.fidelity ?? null,
+    simulationLimitations: summary.simulation_fidelity?.limitations ?? [],
   };
 }

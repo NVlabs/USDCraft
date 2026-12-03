@@ -1,0 +1,187 @@
+{
+ "schema": "usdcraft.training_interactions",
+ "schema_version": 6,
+ "conventions": {
+  "units": "meter, radian",
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "pose_frame": "interactions: the frame of the body each names (`body`); feature bounds: the body frame of a rigid feature, the rest frame of a surface or volume mesh, and the frame of `target.aabb_body` for a cable",
+  "pose": "position_m is where the operation acts; approach_axis the direction an end effector or object travels at contact",
+  "end_effector": "none assumed; consumers decide which poses their hardware executes"
+ },
+ "asset": {
+  "links": [
+   {
+    "body": "cup",
+    "center_of_mass_in_body_m": [
+     0.001165,
+     -0.0,
+     0.047553
+    ],
+    "lifted_center_of_mass_in_body_m": [
+     0.001165,
+     -0.0,
+     0.047553
+    ]
+   }
+  ],
+  "flexibles": []
+ },
+ "interactions": [
+  {
+   "name": "fill",
+   "kind": "receive",
+   "part": "cup",
+   "body": "cup",
+   "pose": {
+    "position_m": [
+     0.0,
+     0.0,
+     0.095
+    ],
+    "approach_axis": [
+     0.0,
+     0.0,
+     -1.0
+    ]
+   },
+   "extent": {
+    "radius_m": 0.036
+   },
+   "issues": []
+  },
+  {
+   "name": "pour_over_rim",
+   "kind": "pour",
+   "part": "cup",
+   "body": "cup",
+   "pose": {
+    "position_m": [
+     -0.04,
+     0.0,
+     0.095
+    ],
+    "approach_axis": [
+     -1.0,
+     0.0,
+     0.0
+    ]
+   },
+   "issues": []
+  }
+ ],
+ "features": [
+  {
+   "name": "handle",
+   "function": "handle",
+   "description": "",
+   "body": "cup",
+   "target": {
+    "type": "rigid",
+    "body": "cup"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cup/Visuals/handle/Geom/mug_handle_obj",
+     "subset": null
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/cup/Collisions/handle/Geom/mug_handle_obj",
+     "subset": null
+    }
+   ],
+   "face_count": 768,
+   "aabb_in_body_m": [
+    [
+     0.028,
+     -0.005,
+     0.023
+    ],
+    [
+     0.082,
+     0.005,
+     0.077
+    ]
+   ],
+   "serves": [
+    "pour_over_rim"
+   ],
+   "issues": []
+  },
+  {
+   "name": "body",
+   "function": "body",
+   "description": "",
+   "body": "cup",
+   "target": {
+    "type": "rigid",
+    "body": "cup"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cup/Visuals/body/Geom",
+     "subset": null
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/cup/Collisions/body/Geom",
+     "subset": null
+    }
+   ],
+   "face_count": 256,
+   "aabb_in_body_m": [
+    [
+     -0.04,
+     -0.04,
+     0.0
+    ],
+    [
+     0.04,
+     0.04,
+     0.095
+    ]
+   ],
+   "serves": [],
+   "issues": []
+  },
+  {
+   "name": "rim",
+   "function": "rim",
+   "description": "",
+   "body": "cup",
+   "target": {
+    "type": "rigid",
+    "body": "cup"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/cup/Visuals/body/Geom",
+     "subset": "rim"
+    }
+   ],
+   "face_count": 64,
+   "aabb_in_body_m": [
+    [
+     -0.04,
+     -0.04,
+     0.095
+    ],
+    [
+     0.04,
+     0.04,
+     0.095
+    ]
+   ],
+   "serves": [],
+   "issues": []
+  }
+ ],
+ "symmetry": {
+  "order": 1
+ },
+ "warnings": []
+}

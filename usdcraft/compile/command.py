@@ -444,6 +444,9 @@ def compile_model(
         "usd_dependency_closure": dependency_closure,
         "metrics": metrics,
         "signal_bundle": report.signal_bundle.to_dict(),
+        # The Author's declared simulation fidelity (`simulation_fidelity`,
+        # `simulation_limitations`), present only when the model declares it.
+        **(report.simulation or {}),
     }
     report_path = output_dir / "compile_report.json"
     report_path.write_text(

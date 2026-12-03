@@ -32,6 +32,7 @@ def python_blocks(name: str) -> list[str]:
     return re.findall(r"```python\n(.*?)```", (DOCS / name).read_text(), re.DOTALL)
 
 
+@pytest.mark.slow
 def test_preloaded_quickstart_is_an_executable_physical_asset(tmp_path: Path) -> None:
     source = python_blocks("00_quickstart.md")[0]
     namespace: dict = {}

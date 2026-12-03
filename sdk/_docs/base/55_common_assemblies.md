@@ -10,15 +10,18 @@ from sdk import (
     ArticulationType,
     BeltSeatGeometry,
     BodyModel,
+    Box,
     CasterForkGeometry,
     CasterGeometry,
     FlexibleHoseGeometry,
     GableRoofGeometry,
     HangingChainGeometry,
+    Inertial,
     LadderGeometry,
     MoldedSeatGeometry,
     Origin,
     PostBeamBracketGeometry,
+    RigidBodyProperties,
     SlideChuteGeometry,
     mesh_from_geometry,
 )
@@ -37,16 +40,25 @@ Place these local frames at the required base/feet anchors; keep the supported b
 ## Flexible hoses
 
 `FlexibleHoseGeometry(control_points, radius=...)` produces a smooth **static** tube through the
-observed route. For USDCraft Authors, use this static-rest representation for extinguisher
-hoses, appliance cables, and similar flexible members. It does not provide bending, draping, load
-transfer, or dynamic contact in a simulator; current USDCraft does not approximate those
-behaviors with a rigid-body joint chain.
+observed route. A hose or cable that leaves its fitting and is handled, hangs or drapes is a rod
+(`add_rod`, see `sdk/_docs/common/21_dynamic_rods.md`). For USDCraft Authors, use this
+static-rest representation for a hose or cable that runs along and is clipped to a body. The
+simulator welds it to its parent and moves it rigidly: it collides and carries its own mass, but
+does not bend, drape or stretch.
 
-Author the hose as its own `BodyModel.FLEXIBLE_1D` part and attach it to the rigid assembly with a
-`FIXED` articulation:
+Author the hose as its own `BodyModel.FLEXIBLE_1D` part with its own mass and contact material,
+and attach it to the rigid assembly with a `FIXED` articulation:
 
 ```python
-hose = model.part("hose", body_model=BodyModel.FLEXIBLE_1D)
+hose = model.part(
+    "hose",
+    body_model=BodyModel.FLEXIBLE_1D,
+    # A box around the route is a sufficient inertia proxy for a hose that never bends.
+    inertial=Inertial.from_geometry(
+        Box(hose_bounds_size), mass=hose_mass, origin=Origin(xyz=hose_bounds_center)
+    ),
+    rigid_body=RigidBodyProperties(physics_material="rubber"),
+)
 hose.visual(
     mesh_from_geometry(
         FlexibleHoseGeometry(control_points=hose_route_local, radius=hose_radius),
@@ -63,13 +75,11 @@ model.articulation(
 )
 ```
 
-Do not set `inertial` or `rigid_body` on the hose. `BodyModel.FLEXIBLE_1D` and the geometry helper
-describe one reference pose; USDCraft does not simulate deformation. URDF/USDC preserve the
-hose's derived collision geometry as a `deformable_contact` rest-shape inspection surface without
-claiming a live physics collider. This remains the required USDCraft representation even when
-ordinary use would flex, carry, route, or pull the member. If genuine distributed behavior is an
-explicit requirement, report the current USDCraft limitation instead of building a rigid-segment
-joint chain with either the helper or hand-authored code. Put rigid nozzles, ferrules,
+`BodyModel.FLEXIBLE_1D` and the geometry helper describe one reference pose, and the hose's
+derived collision geometry is a coarse collider of that welded body: it touches the world, not
+the bodies jointed to it. When ordinary use flexes, carries, routes or pulls the member, use
+`add_rod` instead; never build a rigid-segment joint chain with this helper or by hand. Put rigid
+nozzles, ferrules,
 couplings, valves, and end-handles in separate `BodyModel.RIGID` parts; attach them with `FIXED`
 when their modeled relationship is fixed. One genuinely meaningful low-order joint may instead
 connect rigid components when required for normal use, but it must never segment the hose itself.
@@ -102,7 +112,7 @@ For anchor fitting record `seat_front`, `seat_back`, and `back_top` attachment p
 sag of a flexible belt seat. `HangingChainGeometry(length=..., link_count=..., link_radius=...,
 wire_radius=...)` creates alternating visible links in one authored pose. The latter is presentation
 geometry only: it has no per-link rigid bodies, inertias, joints, or runtime chain dynamics. As a
-USDCraft Author, place each flexible chain run in one `BodyModel.FLEXIBLE_1D` Part attached with
+USDCraft Author, place each flexible chain run in one `BodyModel.FLEXIBLE_1D` Part welded with
 `FIXED`; do not turn its visible links into rigid bodies and joints. If independently moving or
 load-bearing chain dynamics are required, report that current USDCraft limitation explicitly.
 

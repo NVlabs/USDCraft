@@ -117,3 +117,6 @@ class CompileReport:
     # Exporter backend-mapping facts (one per kind, aggregated over joints). Recorded in the
     # compile report only; not part of the Author feedback or the CLI warnings.
     notes: list[str] = field(default_factory=list)
+    # The Author's `simulation_fidelity` / `simulation_limitations` declaration from
+    # `object_model.meta`, or None when the model declares neither.
+    simulation: dict[str, object] | None = None

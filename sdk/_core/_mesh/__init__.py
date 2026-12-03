@@ -72,6 +72,7 @@ from .furniture import (
 )
 from .health import MeshHealthFinding, MeshHealthReport, mesh_health
 from .hinges import BarrelHingeGeometry, PianoHingeGeometry
+from .outlines import project_uvs, rounded_slab_geometry, warp_geometry
 from .panels import (
     PerforatedPanelGeometry,
     SlotPatternPanelGeometry,
@@ -101,6 +102,14 @@ from .sdf import (
     sdf_ellipsoid,
     sdf_sphere,
     sdf_torus,
+)
+from .shaping import (
+    array_geometry,
+    mirror_geometry,
+    pile_geometry,
+    push_geometry,
+    radial_array_geometry,
+    solidify_geometry,
 )
 from .shelving import ShelvingUnitGeometry
 from .smooth_mesh import SnapRefused, smooth_difference, snap_to, weld
@@ -262,6 +271,15 @@ __all__ = [
     "boolean_union",
     "cut_opening_on_face",
     "displace_geometry",
+    "project_uvs",
+    "array_geometry",
+    "mirror_geometry",
+    "pile_geometry",
+    "push_geometry",
+    "radial_array_geometry",
+    "solidify_geometry",
+    "rounded_slab_geometry",
+    "warp_geometry",
     "mesh_from_geometry",
     "mesh_health",
     "mesh_from_sdf",

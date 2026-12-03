@@ -262,11 +262,11 @@ def _part_element(part: Part) -> ET.Element:
             "usdcraft_body_realization": body_model.realization,
         },
     )
-    if body_model == BodyModel.RIGID and part.inertial:
+    if part.rigid_in_simulation and part.inertial:
         elem.append(_inertial_element(part.inertial))
     for visual in part.visuals:
         elem.append(_visual_element(visual))
-    if body_model == BodyModel.RIGID:
+    if part.rigid_in_simulation:
         for collision in part.collisions:
             elem.append(_collision_element(collision))
     else:

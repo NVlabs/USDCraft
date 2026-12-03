@@ -69,7 +69,9 @@ RENDER_PAGE_NAME = "render.html"
 DEFAULT_PROFILE = "review-pbr"
 SHAPE_PROFILE = "review-shape"
 PARTS_PROFILE = "review-parts"
-KNOWN_PROFILES = (DEFAULT_PROFILE, SHAPE_PROFILE, PARTS_PROFILE)
+# The Author's inspection of its own candidate: the review profiles on a light backdrop.
+INSPECT_PROFILES = {"material": "inspect-pbr", "shape": "inspect-shape", "parts": "inspect-parts"}
+KNOWN_PROFILES = (DEFAULT_PROFILE, SHAPE_PROFILE, PARTS_PROFILE, *INSPECT_PROFILES.values())
 
 # Standard generated-model views use the shared numpy-renderer convention
 # (Z-up robot frame azimuth / elevation); the render page owns the conversion
@@ -115,6 +117,8 @@ class RenderRequest:
     joint_positions: dict[str, float] = field(default_factory=dict)
     model_hash: str | None = None
     distance_factor: float | None = None
+    # Link or visual name every view frames instead of the whole model.
+    focus: str | None = None
 
 
 @dataclass(slots=True)
@@ -431,6 +435,8 @@ class ViewerRenderSession:
             pose: dict[str, Any] = {"azimuthDeg": azimuth, "elevationDeg": elevation}
             if request.distance_factor is not None:
                 pose["distanceFactor"] = request.distance_factor
+            if request.focus is not None:
+                pose["focus"] = request.focus
             camera = page.evaluate("(pose) => window.usdcraftRenderer.setCamera(pose)", pose)
             data_url = page.evaluate("() => window.usdcraftRenderer.capturePng()")
             png = base64.b64decode(data_url.split(",", 1)[1])
@@ -481,6 +487,9 @@ class ViewerRenderSession:
     def _numpy_fallback(self, request: RenderRequest, *, reason: str) -> RenderResult:
         from usdcraft.render.offscreen import render_urdf_views
 
+        if request.focus is not None:
+            reason = f"{reason}; the fallback frames the whole model, not {request.focus!r}"
+
         request.out_dir.mkdir(parents=True, exist_ok=True)
         paths = render_urdf_views(
             request.asset_dir,
@@ -525,6 +534,7 @@ class ViewerRenderSession:
             "urdf_sha256": _sha256_file(model_urdf) if model_urdf.is_file() else None,
             "usdz_sha256": _sha256_file(model_usdz) if model_usdz.is_file() else None,
             "joint_positions": dict(request.joint_positions),
+            "focus": request.focus,
             "bundle": self._bundle,
             "browser_channel": self._browser_channel,
             "browser_version": self._browser_version,

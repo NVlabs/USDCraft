@@ -79,7 +79,7 @@ def chat_request(payload: dict[str, Any]) -> dict[str, Any]:
             {"type": "function", "function": {k: v for k, v in tool.items() if k != "type"}}
             for tool in payload["tools"]
         ],
-        "parallel_tool_calls": False,
+        "parallel_tool_calls": True,
     }
     effort = payload.get("reasoning", {}).get("effort")
     if effort and effort != "provider-default":

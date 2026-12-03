@@ -1,0 +1,166 @@
+{
+ "schema": "usdcraft.training_interactions",
+ "schema_version": 6,
+ "conventions": {
+  "units": "meter, radian",
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "pose_frame": "interactions: the frame of the body each names (`body`); feature bounds: the body frame of a rigid feature, the rest frame of a surface or volume mesh, and the frame of `target.aabb_body` for a cable",
+  "pose": "position_m is where the operation acts; approach_axis the direction an end effector or object travels at contact",
+  "end_effector": "none assumed; consumers decide which poses their hardware executes"
+ },
+ "asset": {
+  "links": [
+   {
+    "body": "pan",
+    "center_of_mass_in_body_m": [
+     0.009583,
+     0.0,
+     0.023383
+    ],
+    "lifted_center_of_mass_in_body_m": [
+     0.009583,
+     0.0,
+     0.023383
+    ]
+   }
+  ],
+  "flexibles": []
+ },
+ "interactions": [
+  {
+   "name": "place_food",
+   "kind": "support",
+   "part": "pan",
+   "body": "pan",
+   "pose": {
+    "position_m": [
+     0.0,
+     0.0,
+     0.045
+    ],
+    "approach_axis": [
+     0.0,
+     0.0,
+     -1.0
+    ]
+   },
+   "extent": {
+    "radius_m": 0.09
+   },
+   "issues": []
+  }
+ ],
+ "features": [
+  {
+   "name": "long_handle",
+   "function": "handle",
+   "description": "",
+   "body": "pan",
+   "target": {
+    "type": "rigid",
+    "body": "pan"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/pan/Visuals/handle/Geom",
+     "subset": null
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/pan/Collisions/handle/Geom",
+     "subset": null
+    }
+   ],
+   "face_count": 12,
+   "aabb_in_body_m": [
+    [
+     0.1,
+     -0.013,
+     0.032
+    ],
+    [
+     0.28,
+     0.013,
+     0.048
+    ]
+   ],
+   "serves": [],
+   "issues": []
+  },
+  {
+   "name": "cooking_surface",
+   "function": "body",
+   "description": "",
+   "body": "pan",
+   "target": {
+    "type": "rigid",
+    "body": "pan"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/pan/Visuals/pan/Geom",
+     "subset": "cooking_surface"
+    }
+   ],
+   "face_count": 64,
+   "aabb_in_body_m": [
+    [
+     -0.1,
+     -0.1,
+     0.045
+    ],
+    [
+     0.1,
+     0.1,
+     0.045
+    ]
+   ],
+   "serves": [],
+   "issues": []
+  },
+  {
+   "name": "pan_wall",
+   "function": "body",
+   "description": "",
+   "body": "pan",
+   "target": {
+    "type": "rigid",
+    "body": "pan"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/pan/Visuals/pan/Geom",
+     "subset": null
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/pan/Collisions/pan/Geom",
+     "subset": null
+    }
+   ],
+   "face_count": 256,
+   "aabb_in_body_m": [
+    [
+     -0.1,
+     -0.1,
+     0.0
+    ],
+    [
+     0.1,
+     0.1,
+     0.045
+    ]
+   ],
+   "serves": [],
+   "issues": []
+  }
+ ],
+ "symmetry": {
+  "order": 1
+ },
+ "warnings": []
+}

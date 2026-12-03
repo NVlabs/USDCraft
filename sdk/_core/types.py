@@ -27,7 +27,9 @@ from enum import Enum
 from typing import Dict, List, Optional, Sequence, Tuple, Union, cast
 
 from .assets import AssetContext, coerce_asset_context
+from .deformable import SurfaceDeformableProperties
 from .errors import ValidationError
+from .volume import VolumeDeformableProperties
 
 Vec3 = Tuple[float, float, float]
 Vec2 = Tuple[float, float]
@@ -181,6 +183,9 @@ class Mesh:
     source_transform: Optional[Mat4] = None
     materialized_path: Optional[str] = field(default=None, compare=False, repr=False)
     normal_crease_deg: Optional[float] = None
+    # Set by mesh_from_geometry when its MeshGeometry carried a decal texture, which the OBJ it
+    # writes cannot hold; compile reports it so the visual's material is not mistaken for paint.
+    unexported_texture: bool = field(default=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         filename_value = self.filename
@@ -601,6 +606,10 @@ class PhysicsMaterial:
     dynamic_friction: float = 0.5
     restitution: float = 0.0
     density: Optional[float] = None
+    # PhysX compliant contact: a spring [N/m] and damper [N*s/m] per contact point instead of a
+    # rigid contact, for soft surfaces such as plush and foam.
+    compliant_contact_stiffness: Optional[float] = None
+    compliant_contact_damping: Optional[float] = None
 
     def __post_init__(self) -> None:
         name = str(self.name).strip()
@@ -625,6 +634,19 @@ class PhysicsMaterial:
             if density <= 0.0:
                 raise ValidationError("physics_material.density must be positive")
             object.__setattr__(self, "density", density)
+        for field_name in ("compliant_contact_stiffness", "compliant_contact_damping"):
+            value = getattr(self, field_name)
+            if value is None:
+                continue
+            value = float(value)
+            if not math.isfinite(value) or value <= 0.0:
+                raise ValidationError(f"physics_material.{field_name} must be finite and positive")
+            object.__setattr__(self, field_name, value)
+        if (self.compliant_contact_stiffness is None) != (self.compliant_contact_damping is None):
+            raise ValidationError(
+                "physics_material.compliant_contact_stiffness and compliant_contact_damping "
+                "are set together"
+            )
 
 
 @dataclass(frozen=True)
@@ -1062,6 +1084,8 @@ class Part:
     body_model: Union[BodyModel, str] = BodyModel.RIGID
     meta: Dict[str, object] = field(default_factory=dict)
     assets: Optional[AssetContext] = None
+    surface_deformable: SurfaceDeformableProperties | None = None
+    volume_deformable: VolumeDeformableProperties | None = None
 
     def __post_init__(self) -> None:
         self.body_model = _coerce_body_model(self.body_model)
@@ -1069,7 +1093,19 @@ class Part:
 
     @property
     def body_realization(self) -> str:
+        if self.surface_deformable is not None or self.volume_deformable is not None:
+            return "dynamic_deformable"
         return cast(BodyModel, self.body_model).realization
+
+    @property
+    def rigid_in_simulation(self) -> bool:
+        """Whether a simulator moves this Part as a rigid body.
+
+        A rigid Part, and a non-rigid Part in its static rest shape, which is welded to its
+        ``FIXED`` parent and moves with it. Only a dynamic surface or volume is simulated
+        otherwise.
+        """
+        return self.surface_deformable is None and self.volume_deformable is None
 
     def visual(
         self,

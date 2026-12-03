@@ -30,6 +30,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from storage.record_mutations import recover_pending_deletions, recover_pending_promotions
+from usdcraft.simulation.engine import resolve_engine_python
 from viewer.api.file_resolver import ViewerFileResolver
 from viewer.api.frontend import install_frontend_routes
 from viewer.api.host_guard import HostGuardMiddleware, log_host_policy, resolve_allowed_hosts
@@ -39,8 +40,10 @@ from viewer.api.routes import (
     files_router,
     reconstruction_records_router,
     records_router,
+    simulations_router,
     status_router,
 )
+from viewer.api.simulations import EvalRunner, SimulationService
 from viewer.api.store import ViewerStore
 
 logger = logging.getLogger(__name__)
@@ -90,6 +93,8 @@ def create_app(
     frontend_dist: Path | None = None,
     read_only: bool | None = None,
     allowed_hosts: Sequence[str] | None = None,
+    engine_python: str | Path | None = None,
+    simulation_runner: EvalRunner | None = None,
 ) -> FastAPI:
     """Build the Viewer API. ``read_only`` (or ``USDCRAFT_VIEWER_READ_ONLY=1``) refuses the two
     Workbench mutations — rating and explicitly confirmed deletion — with 403 and tells the
@@ -98,7 +103,11 @@ def create_app(
     Requests are accepted only for a loopback ``Host`` (``localhost``, ``127.0.0.1``, ``[::1]``,
     any port) plus ``allowed_hosts`` (default: the comma-separated
     ``USDCRAFT_VIEWER_ALLOWED_HOSTS``, where ``usdcraft viewer`` puts its ``--host``); any other
-    ``Host`` answers 400, which closes the DNS-rebinding path to the unauthenticated API."""
+    ``Host`` answers 400, which closes the DNS-rebinding path to the unauthenticated API.
+
+    ``engine_python`` (default: ``USDCRAFT_ENGINE_PYTHON``, else ``usdcraft-isaac-env/venv``) enables starting simulations
+    in a writable Viewer; their results are the one derived write the Viewer makes
+    (``viewer/api/simulations.py``). Stored results play back without it."""
 
     app = FastAPI(title="USDCraft Viewer API")
     resolved_repo_root = _resolve_repo_root(repo_root)
@@ -114,6 +123,12 @@ def create_app(
     app.state.file_resolver = ViewerFileResolver(store)
     app.state.reconstruction_record_store = ReconstructionRecordStore(resolved_repo_root)
     app.state.deletion_recovery = deletion_recovery
+    app.state.simulation_service = SimulationService(
+        store.repo,
+        engine_python=resolve_engine_python(engine_python, resolved_repo_root),
+        read_only=app.state.read_only,
+        runner=simulation_runner,
+    )
 
     if deletion_recovery.completed_record_ids or deletion_recovery.rolled_back_record_ids:
         logger.info(
@@ -142,6 +157,7 @@ def create_app(
     app.include_router(records_router)
     app.include_router(files_router)
     app.include_router(reconstruction_records_router)
+    app.include_router(simulations_router)
     install_frontend_routes(app, dist_dir=frontend_dist)
     return app
 

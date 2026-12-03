@@ -31,6 +31,7 @@ from storage.artifact_contract import (
     GENERATION_MANIFEST_SCHEMA_VERSION,
     GENERATION_VALIDATION_PROFILE,
     physics_output_contract,
+    simulation_fidelity_metadata,
     validate_materialization_contract,
 )
 from storage.canonical_promotion import (
@@ -465,6 +466,8 @@ def _stage_and_commit_promotion(
             "trace_available": trace_available,
         },
         "usdcraft": {"promotion_transaction_id": promotion_transaction_id},
+        # The Author's declared simulation fidelity, only when model.py declares one.
+        **(simulation_fidelity_metadata(compile_report) or {}),
     }
     _write_json(record_dir / "record.json", record)
 

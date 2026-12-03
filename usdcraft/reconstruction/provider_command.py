@@ -14,7 +14,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Direct NVIDIA Provider execution of one Reconstruction request.
+"""Direct Provider execution of one Reconstruction request.
 
 The Provider arm reuses the Reconstruction request contract, the atomic input freeze, the
 optional Subject-Isolation Agent (`--mesh-cleanup`, default off), the deterministic mesh-preprocess
@@ -61,11 +61,13 @@ from usdcraft.reconstruction.command import (
     _attach_reconstruction_failure_context,
     _build_reconstruction_preprocessing,
     fingerprint_reconstruction_preflight,
+    record_reconstruction_refusal,
 )
 from usdcraft.reconstruction.contract import (
     ReconstructionInputIdentity,
     ReconstructionPreflight,
     ReconstructionRequest,
+    resolve_photo_evidence,
 )
 from usdcraft.reconstruction.default_prompt import resolve_reconstruction_prompt
 from usdcraft.reconstruction.lifecycle import (
@@ -108,6 +110,7 @@ from usdcraft.reconstruction.workspace import (
     create_reconstruction_run_workspace,
 )
 from usdcraft.stagetime import STAGE_TRACE_FILENAME, StageTimer
+from usdcraft.training.record import annotate_promoted_record, annotation_activity
 
 PIPELINE_LABEL = "Reconstruction Provider"
 PROGRESS_LABEL = "Provider Reconstruction"
@@ -185,9 +188,10 @@ def resolve_provider_reconstruction_preflight(
     scaffold_path: Path | None = None,
     meters_per_unit_source: str | None = None,
     scale_estimate: Mapping[str, Any] | None = None,
-    image_observation: bool = True,
+    image_observation: bool = False,
     max_turns: int | None = None,
     mesh_cleanup: bool = False,
+    photo_evidence: Path | None = None,
 ) -> ReconstructionPreflight:
     """Resolve and validate the request inputs for direct Provider execution.
 
@@ -220,6 +224,7 @@ def resolve_provider_reconstruction_preflight(
         guidance=guidance,
         prompt=prompt,
         mesh_cleanup=bool(mesh_cleanup),
+        photo_evidence_path=photo_evidence,
     )
     validate_decodable_image(request.semantic_image_path, label="Reconstruction semantic image")
     scene = load_normalized_source(
@@ -249,6 +254,7 @@ def resolve_provider_reconstruction_preflight(
         python_executable=str(Path(sys.executable).expanduser().absolute()),
         keep_workspace=bool(keep_workspace),
         fingerprint="",
+        photo_evidence=resolve_photo_evidence(request),
     )
     return replace(draft, fingerprint=fingerprint_reconstruction_preflight(draft))
 
@@ -272,19 +278,22 @@ def execute_provider_reconstruction(
     cancellation_event: Event | None = None,
     environ: Mapping[str, str] | None = None,
     batch_context: Mapping[str, object] | None = None,
-    image_observation: bool = True,
+    image_observation: bool = False,
     max_turns: int | None = None,
     run_id: str | None = None,
     api_style: str = "responses",
     mesh_cleanup: bool = False,
+    photo_evidence: Path | None = None,
 ) -> ProviderReconstructionResult:
-    """Directly execute one Reconstruction request through the NVIDIA Provider.
+    """Directly execute one Reconstruction request through the Provider.
 
-    The shared task exposes the user's selected Author tool capabilities.
+    The shared free task exposes the user's selected Author tool capabilities.
     Reliable source metrics remain authoritative; unresolved attributes are
     constrained hypotheses. No independent critic runs after Author completion.
-    ``mesh_cleanup`` (default off) runs the shared Subject-Isolation Agent through the NVIDIA
+    ``mesh_cleanup`` (default off) runs the shared Subject-Isolation Agent through the Provider
     transport before mesh preprocessing; otherwise the Host freezes the retain-all declaration.
+    ``photo_evidence`` (optional) is a registered photo package; it adds the photo baseline and
+    the ``compare_photo`` tool to this run only.
     """
 
     root = Path(repo_root).expanduser().resolve()
@@ -325,11 +334,17 @@ def execute_provider_reconstruction(
             f'"longest side {scale_inspection.longest_extent_units:.3f} units, no unit metadata"',
         )
         semantic_path = Path(semantic_image).expanduser().resolve()
+        from usdcraft.reconstruction.photo_evidence import semantic_target_outlined
+
+        target_outlined = semantic_target_outlined(photo_evidence)
         try:
             scale_estimate = estimate_subject_scale(
                 semantic_image_path=semantic_path,
-                request_text=resolve_reconstruction_prompt(prompt=prompt),
+                request_text=resolve_reconstruction_prompt(
+                    prompt=prompt, target_outlined=target_outlined
+                ),
                 label=label,
+                target_outlined=target_outlined,
                 config=config,
                 cancellation_event=cancellation_event,
             )
@@ -375,6 +390,7 @@ def execute_provider_reconstruction(
         label=label,
         keep_workspace=keep_workspace,
         mesh_cleanup=mesh_cleanup,
+        photo_evidence=photo_evidence,
     )
     runtime = ProviderRuntimeSelection(
         model_id=config.model,
@@ -413,9 +429,12 @@ def execute_provider_reconstruction(
         _raise_if_cancelled(cancellation_event)
 
         def observe(**kwargs: Any):
+            from usdcraft.reconstruction.photo_evidence import semantic_target_outlined
+
             return run_image_observation_via_provider(
                 config=config,
                 cancellation_event=cancellation_event,
+                target_outlined=semantic_target_outlined(photo_evidence),
                 **kwargs,
             )
 
@@ -479,7 +498,9 @@ def execute_provider_reconstruction(
             max_turns=cast(int, preflight.request.harness_policy.max_turns),
             progress=progress,
             cancellation_event=cancellation_event,
-            tool_schemas=build_reconstruction_tool_schemas(),
+            tool_schemas=build_reconstruction_tool_schemas(
+                photo_evidence=workspace.photo_evidence_dir is not None
+            ),
             progress_label=PROGRESS_LABEL,
         )
         try:
@@ -492,7 +513,19 @@ def execute_provider_reconstruction(
         except ProviderHarnessCancelledError as exc:
             raise ProviderReconstructionCancelledError(str(exc)) from exc
         if harness_result.status == "blocked":
-            raise ReconstructionBlockedError(harness_result.summary, workspace.root)
+            raise ReconstructionBlockedError(
+                harness_result.summary,
+                workspace.root,
+                refusal_path=record_reconstruction_refusal(
+                    preflight,
+                    run_workspace,
+                    arm="provider",
+                    reason=harness_result.summary,
+                    model=config.model,
+                    reasoning_effort=config.reasoning_effort,
+                    workspace_dir=workspace.root,
+                ),
+            )
         _raise_if_cancelled(cancellation_event)
 
         artifacts = compile_author_output(workspace, stage_timer, compile_runner=compile_model)
@@ -562,6 +595,13 @@ def execute_provider_reconstruction(
         )
         raise
 
+    annotation_warnings = annotate_promoted_record(preflight.request.repo_root, record_dir.name)
+    warnings.extend(annotation_warnings)
+    emit_provider_progress(
+        progress,
+        f'{PROGRESS_LABEL} | activity="{annotation_activity(annotation_warnings)}" | '
+        f"record_id={record_dir.name!r}",
+    )
     retained = cleanup_completed_workspaces(
         run_workspace, workspace, keep_workspace=keep_workspace, warnings=warnings
     )

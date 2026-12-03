@@ -25,7 +25,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from .assets import (
     AssetContext,
@@ -75,6 +75,20 @@ def compile_object_model_with_exact_collisions(
         copy.deepcopy(material) for material in object_model.physics_materials
     ]
     compiled.base_mode = object_model.base_mode
+    # Interactions, latches, features, mounts, liquids, the action test plan, symmetry and
+    # categories are declarations kept as is.
+    compiled.action_test_plan = getattr(object_model, "action_test_plan", None)
+    compiled.interactions = list(getattr(object_model, "interactions", ()) or ())
+    compiled.latches = list(getattr(object_model, "latches", ()) or ())
+    compiled.symmetry = getattr(object_model, "symmetry", None)
+    compiled.categories = list(getattr(object_model, "categories", ()) or ())
+    compiled.features = list(getattr(object_model, "features", ()) or ())
+    compiled.mounts = dict(getattr(object_model, "mounts", {}) or {})
+    compiled.liquids = list(getattr(object_model, "liquids", ()) or ())
+    compiled.attachments = [
+        copy.deepcopy(item) for item in getattr(object_model, "attachments", ()) or ()
+    ]
+    compiled.loop_joints = [copy.deepcopy(item) for item in object_model.loop_joints]
     compiled.articulations = [
         copy.deepcopy(articulation) for articulation in object_model.articulations
     ]
@@ -87,6 +101,8 @@ def compile_object_model_with_exact_collisions(
             inertial=copy.deepcopy(source_part.inertial),
             rigid_body=copy.deepcopy(source_part.rigid_body),
             body_model=source_part.body_model,
+            surface_deformable=copy.deepcopy(source_part.surface_deformable),
+            volume_deformable=copy.deepcopy(source_part.volume_deformable),
             meta=copy.deepcopy(source_part.meta),
             assets=coerce_asset_context(getattr(source_part, "assets", None)) or assets,
         )
@@ -129,6 +145,18 @@ def _generate_part_collisions(
     assets: AssetContext,
 ) -> list[Collision]:
     collisions: list[Collision] = []
+    if part.meta.get("usdcraft:rod"):
+        # A rod segment renders a piece of the curved rest tube and collides as a capsule along
+        # its chord, which add_rod records with the rod radius.
+        length = float(cast(float, part.meta["usdcraft:segmentLength"]))
+        radius = float(cast(dict[str, Any], part.meta["usdcraft:cable"])["radius_m"])
+        return [
+            Collision(
+                geometry=Cylinder(radius=radius, length=length),
+                origin=Origin(xyz=(0.0, 0.0, length / 2)),
+                name=f"{part.name}_body",
+            )
+        ]
     for visual in part.visuals:
         if not getattr(visual, "collidable", True):
             continue  # visual-only surfaces (decals/labels) have no collision
@@ -232,6 +260,12 @@ def _serialize_object_model(object_model: "ArticulatedObject") -> dict[str, obje
                 ],
                 "inertial": _serialize_inertial(part.inertial),
                 "rigid_body": repr(getattr(part, "rigid_body", None)),
+                "surface_deformable": repr(part.surface_deformable),
+                **(
+                    {"volume_deformable": repr(part.volume_deformable)}
+                    if part.volume_deformable is not None
+                    else {}
+                ),
                 "body_model": getattr(
                     getattr(part, "body_model", None),
                     "value",

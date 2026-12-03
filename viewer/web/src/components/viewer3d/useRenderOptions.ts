@@ -35,10 +35,15 @@ export interface RenderOptions {
   autoAnimate: boolean;
   showJointOverlay: boolean;
   showFloatingBodies: boolean;
+  // Liquid bodies meshed from a record's declared liquid particles.
+  showLiquids: boolean;
+  // Draw sheer dynamic surfaces at their exact authored opacity instead of the readability floor.
+  authoredTransparency: boolean;
 }
 
 const STORAGE_KEY = 'usdcraft-render-options';
-const STORAGE_SCHEMA_VERSION = 1;
+// 2: Fancy graphics became the default; settings saved before keep every option but that one.
+const STORAGE_SCHEMA_VERSION = 2;
 const RENDER_QUERY_PARAM = 'render';
 // Boolean options bit-packed into the `?render=` query param. Order is stable;
 // new boolean flags are appended and an unused slot stays `null` (written as
@@ -58,6 +63,8 @@ const RENDER_OPTION_KEYS: Array<BooleanRenderOptionKey | null> = [
   null, // unused slot
   'fancyGraphics',
   'showFloatingBodies',
+  'showLiquids',
+  'authoredTransparency',
 ];
 
 // The shortest accepted render query has seven options. Because options are
@@ -65,7 +72,7 @@ const RENDER_OPTION_KEYS: Array<BooleanRenderOptionKey | null> = [
 const MIN_SUPPORTED_RENDER_QUERY_LENGTH = 7;
 
 export const defaultRenderOptions: RenderOptions = {
-  fancyGraphics: false,
+  fancyGraphics: true,
   reviewProfile: false,
   showEdges: true,
   showGrid: true,
@@ -75,6 +82,8 @@ export const defaultRenderOptions: RenderOptions = {
   autoAnimate: false,
   showJointOverlay: false,
   showFloatingBodies: false,
+  showLiquids: true,
+  authoredTransparency: false,
 };
 
 const DEFAULT_RENDER_QUERY_VALUE = serializeOptions(defaultRenderOptions);
@@ -101,10 +110,12 @@ function loadOptions(): RenderOptions {
         options = {
           ...defaultRenderOptions,
           ...parsed,
-          showSegmentColors: false,
-          doubleSided: true,
-          fancyGraphics: false,
+          fancyGraphics: defaultRenderOptions.fancyGraphics,
         };
+        if (parsed.schemaVersion === undefined) {
+          options.showSegmentColors = false;
+          options.doubleSided = true;
+        }
       }
     }
   } catch {

@@ -23,14 +23,12 @@ from pathlib import Path
 import pytest
 
 from tests.reconstruction.test_reconstruction_codex_author import _evidence, _inputs
-from tests.reconstruction.test_reconstruction_provider import _prompt_common, _provider_workspace
+from tests.reconstruction.test_reconstruction_provider import _provider_workspace
 from usdcraft.pipeline.tools import ProviderToolExecution, ProviderToolResult
 from usdcraft.reconstruction.command import fingerprint_reconstruction_preflight
 from usdcraft.reconstruction.harness_policy import resolve_harness_policy
-from usdcraft.reconstruction.prompt import build_reconstruction_author_prompt
 from usdcraft.reconstruction.provider_tools import (
     ReconstructionToolExecutor,
-    build_reconstruction_tool_schemas,
 )
 from usdcraft.reconstruction.workspace import (
     create_reconstruction_author_workspace,
@@ -40,10 +38,8 @@ from usdcraft.reconstruction.workspace import (
 
 def test_defaults_and_independent_switches() -> None:
     policy = resolve_harness_policy()
-    assert policy.to_dict() == {"image_observation": True, "max_turns": 80}
-    assert resolve_harness_policy(image_observation=False) == replace(
-        policy, image_observation=False
-    )
+    assert policy.to_dict() == {"image_observation": False, "max_turns": 80}
+    assert resolve_harness_policy(image_observation=True) == replace(policy, image_observation=True)
     for options in ({"max_turns": 0}, {"max_turns": True}, {"image_observation": "false"}):
         with pytest.raises(ValueError):
             resolve_harness_policy(**options)
@@ -59,7 +55,7 @@ def test_codex_policy_records_no_turn_budget() -> None:
 
 def test_image_observation_changes_approval_fingerprint(tmp_path: Path) -> None:
     _, _, _, preflight = _inputs(tmp_path)
-    changed = replace(preflight, request=replace(preflight.request, image_observation=False))
+    changed = replace(preflight, request=replace(preflight.request, image_observation=True))
     assert fingerprint_reconstruction_preflight(changed) != fingerprint_reconstruction_preflight(
         preflight
     )
@@ -70,23 +66,6 @@ def test_codex_preflight_binds_no_turn_budget(tmp_path: Path) -> None:
     assert "max_turns" not in preflight.fingerprint_payload()["request"]["harness"]
     with pytest.raises(ValueError, match="Provider-only"):
         replace(preflight.request, max_turns=39)
-
-
-def test_tool_surface_always_includes_source_rendering() -> None:
-    names = {s["name"] for s in build_reconstruction_tool_schemas()}
-    assert {
-        "validate_model",
-        "measure_face",
-        "finish_reconstruction",
-        "write_model",
-        "check_model",
-        "compile_model",
-        "check_axial",
-        "measure_mesh",
-        "render_candidate",
-        "compare_part",
-        "render_source",
-    } <= names
 
 
 @pytest.mark.parametrize("fail_stage", [None, "check", "compile"])
@@ -150,8 +129,8 @@ def test_combined_validation_order_and_feedback(
         )
 
 
-def test_staged_inputs_and_prompt_match_policy(tmp_path: Path) -> None:
-    repo, _, _, preflight = _inputs(tmp_path)
+def test_staged_context_manifest_records_harness_policy(tmp_path: Path) -> None:
+    _, _, _, preflight = _inputs(tmp_path)
     run = create_reconstruction_run_workspace(preflight)
     workspace = create_reconstruction_author_workspace(
         preflight,
@@ -160,23 +139,8 @@ def test_staged_inputs_and_prompt_match_policy(tmp_path: Path) -> None:
         root=run.author_workspace_base,
         author_brief=True,
     )
-    assert workspace.source_mesh_path.is_file()
-    assert (workspace.root / "inputs/source_render/model.urdf").is_file()
-    assert len(workspace.attached_images) == 1
     manifest = json.loads(workspace.context_manifest_path.read_text())
     assert manifest["harness"] == preflight.request.harness_policy.to_dict()
-    prompt = build_reconstruction_author_prompt(
-        **_prompt_common(preflight, workspace),
-        check_command="check_model",
-        compile_command="compile_model",
-        axial_reencode_command="check_axial",
-        reference_access="provider_tools",
-    )
-    assert all(
-        name in prompt
-        for name in ("measure_mesh", "render_source", "render_candidate", "compare_part")
-    )
-    assert "STRICT DESIGN ORDER" not in prompt
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -266,7 +230,7 @@ def test_codex_author_starts_the_render_service(
 
 
 @pytest.mark.parametrize("command", ["reconstruction", "reconstruction-codex"])
-def test_public_switch_options(command: str) -> None:
+def test_public_ablation_options(command: str) -> None:
     from usdcraft.cli import _build_parser, _reconstruction_harness_options
 
     parser = _build_parser()

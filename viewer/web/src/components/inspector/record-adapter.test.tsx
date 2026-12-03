@@ -66,6 +66,14 @@ describe("inspector record adapters", () => {
       "inputs",
       "metadata",
     ]);
+    expect(inspectorTabs(true, false, true)).toEqual([
+      "inspect",
+      "render",
+      "code",
+      "interactions",
+      "inputs",
+      "metadata",
+    ]);
   });
 
   it("keeps final model.py as the default code source beside model.urdf", () => {
@@ -177,5 +185,37 @@ describe("inspector record adapters", () => {
     expect(html).toContain("Show guidance");
     expect(html).toContain("Keep the lid closed.");
     expect(html).not.toContain('data-run-setting="arm"');
+  });
+
+  it("shows the declared simulation fidelity and its limitations", () => {
+    const presentation = buildInspectorMetadataPresentation(
+      summary({
+        simulation_fidelity: {
+          fidelity: "reduced_order",
+          limitations: ["zipper authored closed", "drawstring does not cinch"],
+        },
+      }),
+    );
+    const html = renderToStaticMarkup(
+      <MetadataPanelContent presentation={presentation} textLoader={vi.fn()} />,
+    );
+
+    expect(presentation.simulationFidelity).toBe("reduced_order");
+    expect(html).toContain('data-simulation-fidelity="reduced_order"');
+    expect(html).toContain("Simulation fidelity");
+    expect(html).toContain("reduced order");
+    expect(html).toContain("<li class=\"break-words\">zipper authored closed</li>");
+    expect(html).toContain("drawstring does not cinch");
+  });
+
+  it("omits the simulation section when the model declares no fidelity", () => {
+    const presentation = buildInspectorMetadataPresentation(summary());
+    const html = renderToStaticMarkup(
+      <MetadataPanelContent presentation={presentation} textLoader={vi.fn()} />,
+    );
+
+    expect(presentation.simulationFidelity).toBeNull();
+    expect(presentation.simulationLimitations).toEqual([]);
+    expect(html).not.toContain("Simulation fidelity");
   });
 });

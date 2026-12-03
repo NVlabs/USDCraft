@@ -457,10 +457,15 @@ def _persist(
     request_text: str = "",
     feedback: bool = False,
     guidance: str | None = None,
+    simulation: dict[str, object] | None = None,
 ) -> Path:
     repo = StorageRepo(tmp_path)
     repo.ensure_layout()
     workspace = _workspace(tmp_path)
+    artifacts = _artifacts(workspace)
+    if simulation is not None:
+        report = json.loads(artifacts.report_path.read_text(encoding="utf-8"))
+        artifacts.report_path.write_text(json.dumps({**report, **simulation}), encoding="utf-8")
     if feedback:
         out = workspace / "author_feedback" / "view_001"
         out.mkdir(parents=True)
@@ -474,11 +479,36 @@ def _persist(
         runtime=_runtime(),
         workspace_dir=workspace,
         runtime_report={"final_status": "complete"},
-        artifacts=_artifacts(workspace),
+        artifacts=artifacts,
         evidence=_current_approved_evidence(tmp_path),
         label=None,
         guidance=guidance,
     )
+
+
+@pytest.mark.parametrize(
+    ("simulation", "expected"),
+    [
+        (None, None),
+        (
+            {
+                "simulation_fidelity": "reduced_order",
+                "simulation_limitations": ["drawer runner simplified to one prismatic joint"],
+            },
+            ("reduced_order", ["drawer runner simplified to one prismatic joint"]),
+        ),
+    ],
+)
+def test_reconstruction_record_carries_the_declared_simulation_fidelity(
+    tmp_path: Path, simulation: dict[str, object] | None, expected: tuple | None
+) -> None:
+    record_dir = _persist(tmp_path, simulation=simulation)
+    record = json.loads((record_dir / "record.json").read_text(encoding="utf-8"))
+    if expected is None:
+        assert "simulation_fidelity" not in record and "simulation_limitations" not in record
+    else:
+        assert (record["simulation_fidelity"], record["simulation_limitations"]) == expected
+    assert validate_data_format(StorageRepo(tmp_path), record_ids=[record_dir.name]).errors == []
 
 
 def test_persist_reconstruction_preserves_complete_evidence_and_validates(

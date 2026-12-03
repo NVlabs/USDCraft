@@ -20,6 +20,7 @@ from viewer.api.routes.collections import router as collections_router
 from viewer.api.routes.files import router as files_router
 from viewer.api.routes.reconstruction_records import router as reconstruction_records_router
 from viewer.api.routes.records import router as records_router
+from viewer.api.routes.simulations import router as simulations_router
 from viewer.api.routes.status import router as status_router
 
 __all__ = [
@@ -27,5 +28,6 @@ __all__ = [
     "files_router",
     "reconstruction_records_router",
     "records_router",
+    "simulations_router",
     "status_router",
 ]

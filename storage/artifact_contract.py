@@ -172,6 +172,36 @@ class MaterializationDisplayResult:
         return self.status in {"available", "contract_invalid"}
 
 
+SIMULATION_FIDELITY_FIELD = "simulation_fidelity"
+SIMULATION_LIMITATIONS_FIELD = "simulation_limitations"
+
+
+def simulation_fidelity_metadata(payload: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The Author's declared simulation fidelity carried by a compile report or a ``record.json``.
+
+    The compile report carries ``simulation_fidelity`` (a tier name such as ``full`` or
+    ``reduced_order``) and ``simulation_limitations`` (the behaviours the asset substitutes,
+    simplifies or leaves out) only when ``model.py`` declares them; persistence copies the same
+    two fields into the record metadata. Returns ``None`` when no fidelity is declared. This is
+    descriptive metadata, never an acceptance check.
+    """
+
+    if not isinstance(payload, Mapping):
+        return None
+    fidelity = payload.get(SIMULATION_FIDELITY_FIELD)
+    if not isinstance(fidelity, str) or not fidelity.strip():
+        return None
+    limitations = payload.get(SIMULATION_LIMITATIONS_FIELD)
+    return {
+        SIMULATION_FIDELITY_FIELD: fidelity.strip(),
+        SIMULATION_LIMITATIONS_FIELD: [
+            item.strip()
+            for item in (limitations if isinstance(limitations, list) else [])
+            if isinstance(item, str) and item.strip()
+        ],
+    }
+
+
 def physics_output_contract() -> dict[str, Any]:
     """Return the stable, JSON-ready Generation physics artifact contract."""
 
@@ -1848,6 +1878,9 @@ __all__ = [
     "cheap_display_hint",
     "exporter_asset_structure_contract",
     "physics_output_contract",
+    "SIMULATION_FIDELITY_FIELD",
+    "SIMULATION_LIMITATIONS_FIELD",
+    "simulation_fidelity_metadata",
     "validate_materialization_contract",
     "validate_reconstruction_materialization_contract",
     "validate_urdf_dependencies",

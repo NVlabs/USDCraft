@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import trimesh
 
 from usdcraft.reconstruction.face_openings import (
@@ -72,6 +73,7 @@ def test_face_openings_read_an_open_box_top_and_stay_silent_on_a_closed_box() ->
     assert not [o for o in summary.openings if o.face in ("-Y", "+Y", "-X", "+X")]
 
 
+@pytest.mark.slow
 def test_a_fascia_in_front_of_a_receding_chimney_is_a_face_not_an_open_face() -> None:
     # a range hood: a shallow canopy whose front plane holds the controls, and a tall chimney
     # standing well behind it that covers most of the -Y columns

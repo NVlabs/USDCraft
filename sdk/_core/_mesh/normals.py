@@ -95,9 +95,14 @@ def crease_aware_face_varying_normals(
     triangles = vertices[faces]
     crosses = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
     lengths = np.linalg.norm(crosses, axis=1)
-    if np.any(lengths <= 1e-12) or not np.all(np.isfinite(lengths)):
-        raise ValueError("mesh contains degenerate triangles")
-    face_normals = crosses / lengths[:, None]
+    if not np.all(np.isfinite(lengths)):
+        raise ValueError("mesh contains non-finite triangles")
+    # A zero-area triangle has no direction of its own: it carries no weight in its neighbours'
+    # normals and takes the normal of the surface around each of its corners. Failing the whole
+    # mesh over a few slivers shipped visuals without normals (SimReady VG.027).
+    degenerate = lengths <= 1e-12
+    face_normals = np.zeros_like(crosses)
+    face_normals[~degenerate] = crosses[~degenerate] / lengths[~degenerate, None]
 
     # Corner-angle weighting is independent of the triangulation diagonal and
     # gives cylinders/spheres stable smooth normals even with unequal faces.
@@ -107,11 +112,10 @@ def crease_aware_face_varying_normals(
         edge_b = triangles[:, (corner + 2) % 3] - triangles[:, corner]
         edge_a_length = np.linalg.norm(edge_a, axis=1)
         edge_b_length = np.linalg.norm(edge_b, axis=1)
-        denominator = edge_a_length * edge_b_length
-        if np.any(denominator <= 1e-12):
-            raise ValueError("mesh contains degenerate triangle corners")
+        denominator = np.maximum(edge_a_length * edge_b_length, 1e-300)
         cosine = np.einsum("ij,ij->i", edge_a, edge_b) / denominator
         corner_angles[:, corner] = np.arccos(np.clip(cosine, -1.0, 1.0))
+    corner_angles[degenerate] = 0.0
 
     incident_corners: list[list[tuple[int, int]]] = [[] for _ in range(len(vertices))]
     for face_index, face in enumerate(faces):
@@ -170,6 +174,17 @@ def crease_aware_face_varying_normals(
                     adjacent_faces[start:stop],
                     adjacent_corners[start:stop],
                 ] = weighted_normals
+
+    for face_index in map(int, np.flatnonzero(degenerate)):
+        for corner, vertex_index in enumerate(faces[face_index]):
+            around = [f for f, _ in incident_corners[int(vertex_index)] if not degenerate[f]]
+            weighted = (
+                face_normals[around] * lengths[around, None] if around else np.zeros((1, 3))
+            ).sum(axis=0)
+            length = float(np.linalg.norm(weighted))
+            corner_normals[face_index, corner] = (
+                weighted / length if length > 1e-12 else np.array([0.0, 0.0, 1.0])
+            )
 
     return corner_normals.reshape(-1, 3)
 

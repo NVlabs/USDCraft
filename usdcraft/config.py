@@ -22,9 +22,10 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 # The only repository `.env` names copied into the process environment. `.env` also holds the
-# NVIDIA_* and OPENAI_* Provider settings, which the Provider client reads directly and which are
-# never injected. Internal control variables (workspace roots, repository root, Viewer mode) are set by
-# the program for its own subprocesses and are never read from `.env`.
+# OPENAI_*, NVIDIA_* and USDCRAFT_MAX_REQUEST_BYTES Provider settings, which the Provider client
+# reads directly and which are never injected. Internal control variables (workspace roots,
+# repository root, Viewer mode) are set by the program for its own subprocesses and are never
+# read from `.env`.
 REPO_ENV_INJECTED_KEYS = frozenset({"USDCRAFT_COMPILE_TIMEOUT_SECONDS", "USDCRAFT_CODEX_BIN"})
 
 

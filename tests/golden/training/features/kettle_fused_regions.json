@@ -1,0 +1,242 @@
+{
+ "schema": "usdcraft.training_interactions",
+ "schema_version": 6,
+ "conventions": {
+  "units": "meter, radian",
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "pose_frame": "interactions: the frame of the body each names (`body`); feature bounds: the body frame of a rigid feature, the rest frame of a surface or volume mesh, and the frame of `target.aabb_body` for a cable",
+  "pose": "position_m is where the operation acts; approach_axis the direction an end effector or object travels at contact",
+  "end_effector": "none assumed; consumers decide which poses their hardware executes"
+ },
+ "asset": {
+  "links": [
+   {
+    "body": "pot",
+    "center_of_mass_in_body_m": [
+     0.0,
+     0.000185,
+     0.050057
+    ],
+    "lifted_center_of_mass_in_body_m": [
+     0.0,
+     0.000185,
+     0.050057
+    ]
+   }
+  ],
+  "flexibles": []
+ },
+ "interactions": [
+  {
+   "name": "pour_from_spout",
+   "kind": "pour",
+   "part": "pot",
+   "body": "pot",
+   "pose": {
+    "position_m": [
+     0.0,
+     -0.085,
+     0.05
+    ],
+    "approach_axis": [
+     0.0,
+     -1.0,
+     0.0
+    ]
+   },
+   "extent": {
+    "radius_m": 0.002
+   },
+   "issues": []
+  },
+  {
+   "name": "fill",
+   "kind": "receive",
+   "part": "pot",
+   "body": "pot",
+   "pose": {
+    "position_m": [
+     0.0,
+     0.0,
+     0.1
+    ],
+    "approach_axis": [
+     0.0,
+     0.0,
+     -1.0
+    ]
+   },
+   "extent": {
+    "radius_m": 0.03
+   },
+   "issues": []
+  }
+ ],
+ "features": [
+  {
+   "name": "rear_handle",
+   "function": "handle",
+   "description": "",
+   "body": "pot",
+   "target": {
+    "type": "rigid",
+    "body": "pot"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/pot/Visuals/shell/Geom/kettle_obj",
+     "subset": "rear_handle"
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/pot/Collisions/shell/Geom/kettle_obj_component_001",
+     "subset": "rear_handle"
+    }
+   ],
+   "face_count": 666,
+   "aabb_in_body_m": [
+    [
+     -0.004,
+     0.050865,
+     0.041
+    ],
+    [
+     0.004,
+     0.084,
+     0.079
+    ]
+   ],
+   "serves": [
+    "pour_from_spout"
+   ],
+   "issues": []
+  },
+  {
+   "name": "spout",
+   "function": "spout",
+   "description": "",
+   "body": "pot",
+   "target": {
+    "type": "rigid",
+    "body": "pot"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/pot/Visuals/shell/Geom/kettle_obj",
+     "subset": "spout"
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/pot/Collisions/shell/Geom/kettle_obj_component_002",
+     "subset": "spout"
+    }
+   ],
+   "face_count": 24,
+   "aabb_in_body_m": [
+    [
+     -0.008,
+     -0.085,
+     0.042
+    ],
+    [
+     0.008,
+     -0.045,
+     0.058
+    ]
+   ],
+   "serves": [],
+   "issues": []
+  },
+  {
+   "name": "top_opening",
+   "function": "opening",
+   "description": "",
+   "body": "pot",
+   "target": {
+    "type": "rigid",
+    "body": "pot"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/pot/Visuals/shell/Geom/kettle_obj",
+     "subset": "top_opening"
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/pot/Collisions/shell/Geom/kettle_obj_component_000",
+     "subset": "top_opening"
+    }
+   ],
+   "face_count": 48,
+   "aabb_in_body_m": [
+    [
+     -0.05,
+     -0.05,
+     0.1
+    ],
+    [
+     0.05,
+     0.05,
+     0.1
+    ]
+   ],
+   "serves": [],
+   "issues": []
+  },
+  {
+   "name": "body",
+   "function": "body",
+   "description": "",
+   "body": "pot",
+   "target": {
+    "type": "rigid",
+    "body": "pot"
+   },
+   "prims": [
+    {
+     "role": "visual",
+     "path": "/Asset/Links/pot/Visuals/shell/Geom/kettle_obj",
+     "subset": "body"
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/pot/Collisions/shell/Geom/kettle_obj_component_000",
+     "subset": "body"
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/pot/Collisions/shell/Geom/kettle_obj_component_001",
+     "subset": "body"
+    },
+    {
+     "role": "collision",
+     "path": "/Asset/Links/pot/Collisions/shell/Geom/kettle_obj_component_002",
+     "subset": "body"
+    }
+   ],
+   "face_count": 188,
+   "aabb_in_body_m": [
+    [
+     -0.05,
+     -0.05,
+     0.0
+    ],
+    [
+     0.05,
+     0.051944,
+     0.1
+    ]
+   ],
+   "serves": [],
+   "issues": []
+  }
+ ],
+ "symmetry": {
+  "order": 1
+ },
+ "warnings": []
+}

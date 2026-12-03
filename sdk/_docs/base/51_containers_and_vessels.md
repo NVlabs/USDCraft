@@ -88,6 +88,9 @@ Vessels live or die by their materials — always set explicit PBR:
 - Authored solid (not hollow): correct for closed products on shelves. For an
   open vessel that must read hollow at the mouth, subtract an inner lathe via
   `boolean_difference`, or use `LatheGeometry.from_shell_profiles` directly.
+- A vessel shown holding a drink keeps its cavity hollow in the collision mesh (walls at least
+  2 mm, a closed floor) and declares the drink with `model.add_liquid` (Liquids in
+  `30_articulated_object.md`); never draw the drink as a visual fill.
 - Filling shelves: combine with `ShelvingUnitGeometry.shelf_levels` to place
   rows of bottles at exact shelf surface heights. In a simulator-ready stocked
   shelf, every bottle or jar that can be picked up independently must be its own

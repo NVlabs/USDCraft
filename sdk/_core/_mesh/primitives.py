@@ -163,10 +163,24 @@ class MeshGeometry:
         _clear_manifold_provenance(self)
         self.faces.append(face)
 
-    def merge(self, other: "MeshGeometry") -> "MeshGeometry":
-        if not isinstance(other, MeshGeometry):
-            raise TypeError("other must be MeshGeometry")
+    def merge(self, other: "MeshGeometry", *more: "MeshGeometry") -> "MeshGeometry":
+        """Append ``other`` (and every mesh in ``more``, in order) to this mesh.
+
+        ``geom.merge(a, b, c)`` equals ``geom.merge(a).merge(b).merge(c)`` but validates the
+        growing receiver once instead of once per piece, so a mesh built from hundreds of
+        pieces takes linear time (a 480-piece sunflower spent 180 s re-validating).
+        """
+        pieces = (other, *more)
+        for piece in pieces:
+            if not isinstance(piece, MeshGeometry):
+                raise TypeError("other must be MeshGeometry")
         self.validate()
+        for piece in pieces:
+            self._merge_validated(piece)
+        return self
+
+    def _merge_validated(self, other: "MeshGeometry") -> "MeshGeometry":
+        """``merge`` of one piece into this already validated mesh."""
         # Validate the source into local normalized values. ``merge`` mutates
         # only its receiver; callers may safely reuse ``other`` and retain
         # references to its public arrays.

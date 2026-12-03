@@ -424,6 +424,8 @@ class TestContextModelCheckMixin(_CoreBase):
 
         for overlap in overlaps:
             key = _pair_key(overlap.link_a, overlap.link_b)
+            if self._rod_neighbours(overlap):
+                continue
             if self._overlap_is_allowed(overlap):
                 allowed_pairs.add(key)
                 allowed_overlap_count += 1
@@ -566,6 +568,9 @@ class TestContextModelCheckMixin(_CoreBase):
                     joint_type = getattr(joint, "articulation_type", None)
                     if ignore_adjacent or (ignore_fixed and joint_type == ArticulationType.FIXED):
                         ignored_pairs.append((parent, child))
+        if ignore_adjacent:
+            for loop in getattr(self.model, "loop_joints", None) or ():
+                ignored_pairs.append((loop.parent, loop.child))
         return ignored_pairs
 
     def _articulation_overlap_pair_scope(self) -> Set[Tuple[str, str]]:
@@ -640,6 +645,10 @@ class TestContextModelCheckMixin(_CoreBase):
                     pair_relations[key] = f"adjacent-{joint_type.value.lower()}"
                 else:
                     pair_relations[key] = "adjacent"
+        for loop in getattr(self.model, "loop_joints", None) or ():
+            pair_relations[_pair_key(loop.parent, loop.child)] = (
+                f"loop-{loop.articulation_type.value.lower()}"
+            )
 
         overlaps = find_geometry_overlaps(
             self.model,
@@ -663,7 +672,7 @@ class TestContextModelCheckMixin(_CoreBase):
         remaining: List[str] = []
         for o in relevant_overlaps:
             key = _pair_key(o.link_a, o.link_b)
-            if self._overlap_is_allowed(o):
+            if self._rod_neighbours(o) or self._overlap_is_allowed(o):
                 continue
             relation = pair_relations.get(key, "unrelated")
             remaining.append(

@@ -239,6 +239,7 @@ def _resize_mesh_reference(
         source_transform=geometry.source_transform,
         materialized_path=geometry.materialized_path,
         normal_crease_deg=geometry.normal_crease_deg,
+        unexported_texture=geometry.unexported_texture,
     )
 
 

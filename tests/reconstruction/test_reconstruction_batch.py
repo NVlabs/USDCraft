@@ -396,13 +396,22 @@ def test_reconstruction_batch_cli_reports_loader_failure(
     assert "image_path, source_path" in err
 
 
-def test_batch_binds_boolean_switches(tmp_path: Path) -> None:
-    csv_path = tmp_path / "switches.csv"
+def test_batch_binds_boolean_ablations(tmp_path: Path) -> None:
+    csv_path = tmp_path / "ablation.csv"
     csv_path.write_text(
         "row_id,source_path,image_path,image_observation,max_turns\na,m.usdz,i.png,0,33\n"
     )
     row = load_reconstruction_batch(csv_path)[0]
     assert row.image_observation is False and row.max_turns == 33
+
+
+def test_batch_image_observation_is_off_unless_requested(tmp_path: Path) -> None:
+    csv_path = tmp_path / "observe.csv"
+    csv_path.write_text(
+        "row_id,source_path,image_path,image_observation\na,m.usdz,i.png,\nb,m.usdz,i.png,true\n"
+    )
+    rows = load_reconstruction_batch(csv_path)
+    assert [row.image_observation for row in rows] == [False, True]
 
 
 @pytest.mark.parametrize("column", ["reasoning_effort", "lable"])

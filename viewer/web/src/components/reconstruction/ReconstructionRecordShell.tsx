@@ -153,6 +153,10 @@ function ReconstructionInspector({
       activeTab={activeTab}
       onActiveTabChange={onActiveTabChange}
       recordAdapter={recordAdapter}
+      interactionContent={context.interactionContent}
+      simulationContent={context.simulationContent}
+      jointsLocked={context.jointsLocked}
+      physicsSummary={context.physicsSummary}
       inputsContent={<ReconstructionInputsPanel inputs={detail.inputs} />}
       diagnosticsContent={
         <ReconstructionDiagnosticsPanel

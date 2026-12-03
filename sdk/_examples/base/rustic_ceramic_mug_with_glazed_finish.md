@@ -92,6 +92,10 @@ def build_object_model() -> ArticulatedObject:
     mug = model.part("mug")
     mug.visual(mesh_from_geometry(body, "mug_body"), material=glaze, name="mug_body")
     mug.visual(mesh_from_geometry(handle, "mug_handle"), material=glaze, name="mug_handle")
+    # The hand closes on the handle's outer bar, from the far side of the mug.
+    model.interaction("pick_up", "pick", "mug",
+                      point=(OUTER_RADIUS + 0.016 + 0.028, 0.0, HEIGHT * 0.52),
+                      approach=(-1.0, 0.0, 0.0), closing=(0.0, 1.0, 0.0), width=0.011)
     mug.inertial = Inertial.from_geometry(
         Box((OUTER_RADIUS * 2.0, OUTER_RADIUS * 2.0, HEIGHT)), mass=0.35
     )

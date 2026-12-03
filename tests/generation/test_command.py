@@ -129,6 +129,12 @@ def test_generate_promotes_then_removes_successful_workspace(
     monkeypatch.setattr("usdcraft.generation.command.compile_model", fake_compile)
     monkeypatch.setattr("usdcraft.generation.command.persist_generation", fake_persist)
 
+    def fake_annotate(repo_root: Path, record_id: str) -> list[str]:
+        captured["annotated"] = (repo_root, record_id)
+        return ["annotation warning"]
+
+    monkeypatch.setattr("usdcraft.generation.command.annotate_promoted_record", fake_annotate)
+
     preflight = preflight_generation(
         repo_root=root,
         prompt="Make a lamp",
@@ -148,12 +154,13 @@ def test_generate_promotes_then_removes_successful_workspace(
     assert result.run_id
     assert result.workspace_dir is None
     assert result.model_path.is_file()
+    # Training annotations run once on the promoted record; their failure is only a warning.
+    assert captured["annotated"] == (preflight.request.repo_root, "rec_test")
+    assert "annotation warning" in result.warnings
     prompt = str(captured["prompt"])
     assert "usdcraft.cli check" in prompt
     assert "usdcraft.cli compile" in prompt
     assert "--no-render" in prompt
-    assert "Inspect the PNG views" not in prompt
-    assert "compare the inspected render" not in prompt
     assert "generation-render" in prompt
     assert captured["executable"] == preflight.codex_executable
     assert captured["compile_kwargs"] == {
@@ -202,6 +209,14 @@ def test_generate_keeps_blocked_workspace(tmp_path: Path, monkeypatch: pytest.Mo
     assert context.run_id == context.workspace_dir.name
     assert context.workspace_dir == exc_info.value.workspace_dir
     assert context.workspace_dir.is_absolute()
+    # The refusal is recorded as a non-canonical note, never as a record.
+    note_path = exc_info.value.refusal_path
+    assert note_path is not None and note_path.parent == root / "data/cache/refusals/generation"
+    note = json.loads(note_path.read_text(encoding="utf-8"))
+    assert (note["product"], note["arm"], note["run_id"]) == ("generation", "codex", context.run_id)
+    assert note["request"]["prompt"] == "Make a lamp" and note["model"] == "gpt-test"
+    assert note["workspace_dir"] == str(context.workspace_dir)
+    assert not (root / "data/records").exists() or not any((root / "data/records").iterdir())
 
 
 @pytest.mark.parametrize(
@@ -332,33 +347,6 @@ def test_preflight_fingerprint_binds_all_execution_inputs(tmp_path: Path) -> Non
         keep_workspace=True,
     )
     assert changed.fingerprint != first.fingerprint
-
-
-def test_explicit_prompt_overrides_image_only_default(tmp_path: Path) -> None:
-    root = _repo(tmp_path)
-    image = tmp_path / "reference.jpg"
-    _write_image(image)
-
-    preflight = preflight_generation(
-        repo_root=root,
-        prompt="  Build exactly one cart with a child seat.  ",
-        image=image,
-        model="gpt-test",
-        reasoning="high",
-    )
-
-    assert preflight.request.prompt == "Build exactly one cart with a child seat."
-
-
-def test_preflight_rejects_missing_text_and_image(tmp_path: Path) -> None:
-    root = _repo(tmp_path)
-
-    with pytest.raises(ValueError, match="text prompt or one inspiration image"):
-        preflight_generation(
-            repo_root=root,
-            model="gpt-test",
-            reasoning="high",
-        )
 
 
 def test_preflight_rejects_an_undecodable_image_without_writing(tmp_path: Path) -> None:
@@ -601,16 +589,14 @@ def test_image_run_embeds_external_observation_inventory(
         image=image,
         model="gpt-test",
         reasoning="ultra",
+        image_observation=True,
     )
     result = execute_generation(preflight=preflight, approved_fingerprint=preflight.fingerprint)
 
     assert result.status == "generation_ready"
     prompt = captured["prompt"]
     assert isinstance(prompt, str)
-    assert "EXTERNAL IMAGE-OBSERVATION INVENTORY (advisory first reading)" in prompt
     assert "- seat_disc: count=1, fixed, primary_body, visible" in prompt
-    assert "advisory first reading" in prompt
-    assert "do not re-verify" not in prompt
     persist_kwargs = captured["persist"]
     assert isinstance(persist_kwargs, dict)
     assert persist_kwargs["runtime_report"]["image_observation"] == "external_inventory"
@@ -638,6 +624,7 @@ def test_image_run_degrades_to_author_only_reading_on_observation_failure(
         image=image,
         model="gpt-test",
         reasoning="ultra",
+        image_observation=True,
     )
     result = execute_generation(preflight=preflight, approved_fingerprint=preflight.fingerprint)
 
@@ -651,6 +638,44 @@ def test_image_run_degrades_to_author_only_reading_on_observation_failure(
     persist_kwargs = captured["persist"]
     assert isinstance(persist_kwargs, dict)
     assert persist_kwargs["runtime_report"]["image_observation"] == "author_only"
+
+
+def test_image_run_skips_observation_by_default(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = _repo(tmp_path)
+    image = tmp_path / "inspiration.png"
+    _write_image(image)
+    captured: dict[str, object] = {}
+    _fake_success_stack(monkeypatch, root, captured)
+
+    def forbidden_observation(**_kwargs):  # noqa: ANN003
+        raise AssertionError("image observation is off unless requested")
+
+    monkeypatch.setattr(
+        "usdcraft.generation.command.run_generation_image_observation",
+        forbidden_observation,
+    )
+    arguments = dict(
+        repo_root=root, prompt="Make a stool", image=image, model="gpt-test", reasoning="ultra"
+    )
+    preflight = preflight_generation(**arguments)
+    # The switch is part of what the user approves.
+    assert (
+        preflight.fingerprint
+        != preflight_generation(**arguments, image_observation=True).fingerprint
+    )
+    result = execute_generation(preflight=preflight, approved_fingerprint=preflight.fingerprint)
+
+    assert result.status == "generation_ready"
+    prompt = captured["prompt"]
+    assert isinstance(prompt, str)
+    assert "observation inventory" not in prompt
+    assert "One reference image is attached" in prompt
+    persist_kwargs = captured["persist"]
+    assert isinstance(persist_kwargs, dict)
+    assert persist_kwargs["runtime_report"]["image_observation"] == "disabled"
 
 
 def test_text_only_run_skips_image_observation(

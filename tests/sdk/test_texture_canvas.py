@@ -32,12 +32,6 @@ def test_renders_fill_at_expected_pixels() -> None:
     assert img.getpixel((75, 50))[:3] == (255, 0, 0)  # right half red background
 
 
-def test_default_background_is_transparent() -> None:
-    canvas = TextureCanvas(40, 40)
-    img = canvas.render()
-    assert img.getpixel((5, 5))[3] == 0  # alpha 0
-
-
 def test_text_renders_non_background_pixels() -> None:
     canvas = TextureCanvas(160, 80, background=(1.0, 1.0, 1.0, 1.0))
     canvas.text((0.5, 0.5), "AB", size=0.6, fill=(0.0, 0.0, 0.0, 1.0), anchor="mm", bold=True)

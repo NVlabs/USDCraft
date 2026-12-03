@@ -127,7 +127,10 @@ def _http_server(
 ) -> Iterator[ThreadingHTTPServer]:
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     server.daemon_threads = True
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # A short poll interval keeps shutdown() from waiting the default 0.5 s.
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
     thread.start()
     try:
         yield server
@@ -160,7 +163,7 @@ def test_config_reads_repo_env_without_mutating_process_and_normalizes_reasoning
 def test_config_without_an_api_key_names_both_supported_keys(tmp_path: Path) -> None:
     (tmp_path / ".env").write_text("NVIDIA_MODEL=some/model\n", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="Set OPENAI_API_KEY .* or NVIDIA_API_KEY"):
+    with pytest.raises(ValueError, match=r"Set OPENAI_API_KEY in \.env"):
         NvidiaProviderConfig.from_repo(tmp_path)
 
 
@@ -397,7 +400,7 @@ def test_client_sends_full_input_and_honors_retry_after_and_timeout() -> None:
     assert isinstance(payload, dict)
     assert payload["input"] == history
     assert "previous_response_id" not in payload
-    assert payload["parallel_tool_calls"] is False
+    assert payload["parallel_tool_calls"] is True
     assert payload["store"] is False
     assert payload["reasoning"]["effort"] == "medium"
     assert calls[-1]["timeout"] == 7.5

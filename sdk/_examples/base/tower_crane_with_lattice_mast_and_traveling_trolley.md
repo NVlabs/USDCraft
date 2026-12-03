@@ -48,7 +48,7 @@ The modeling patterns worth copying are:
 
 The displayed hoist cables and fixed-length hook suspension in this example are reduced-order
 presentation geometry carried by the trolley; they do not simulate reeving, payout, or cable
-dynamics. Keep those cables as single-Part static-rest presentation geometry. If reeving, payout,
+dynamics. Keep those cables as single-Part static-rest runs welded to the trolley and hook. If reeving, payout,
 or distributed cable dynamics are requested, report them as unsupported by current USDCraft rather
 than using the segmented rigid-body member API or hand-authoring an equivalent joint chain. That
 API remains available only to direct SDK/downstream callers outside the USDCraft Author tasks.
@@ -109,20 +109,23 @@ def _add_member(part, a, b, radius: float, material) -> None:
 
 
 def _add_static_flexible_run(model, name, parent, a, b, radius: float, material) -> None:
-    """Author one FLEXIBLE_1D static-rest run with a FIXED attachment (the USDCraft rule)."""
+    """Author one FLEXIBLE_1D static-rest run welded to its parent (the USDCraft rule)."""
 
     local_end = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
     local_start = (0.0, 0.0, 0.0)
-    run = model.part(name, body_model=BodyModel.FLEXIBLE_1D)
-    run.visual(
-        Cylinder(radius=radius, length=_distance(local_start, local_end)),
-        origin=Origin(
-            xyz=_midpoint(local_start, local_end),
-            rpy=_rpy_for_cylinder(local_start, local_end),
-        ),
-        material=material,
-        name="static_rest_run",
+    rope = Cylinder(radius=radius, length=_distance(local_start, local_end))
+    rope_origin = Origin(
+        xyz=_midpoint(local_start, local_end),
+        rpy=_rpy_for_cylinder(local_start, local_end),
     )
+    # The welded run carries its own weight: steel wire rope is about 4000 kg/m^3 over its section.
+    mass = 4000.0 * math.pi * radius**2 * rope.length
+    run = model.part(
+        name,
+        body_model=BodyModel.FLEXIBLE_1D,
+        inertial=Inertial.from_geometry(rope, mass=mass, origin=rope_origin),
+    )
+    run.visual(rope, origin=rope_origin, material=material, name="static_rest_run")
     model.articulation(
         f"{parent.name}_to_{name}",
         ArticulationType.FIXED,

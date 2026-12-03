@@ -629,6 +629,15 @@ def test_rematerialize_cli_is_explicit_and_reports_paths(
         return result
 
     monkeypatch.setattr(rematerialize_module, "rematerialize_record", fake_rematerialize)
+    import usdcraft.training.record as training_record
+
+    annotated: list[str] = []
+
+    def fake_annotate(repo_root: Path, record_id: str) -> list[str]:
+        annotated.append(record_id)
+        return ["Training annotations: refreshed"]
+
+    monkeypatch.setattr(training_record, "annotate_promoted_record", fake_annotate)
 
     assert (
         usdcraft_cli.main(
@@ -643,6 +652,9 @@ def test_rematerialize_cli_is_explicit_and_reports_paths(
     )
 
     output = capsys.readouterr().out
+    # The rebuilt files' training annotations are rewritten with them.
+    assert annotated == [RECORD_ID]
+    assert "warning=Training annotations: refreshed" in output
     assert "status=success" in output
     assert f"record_id={RECORD_ID}" in output
     assert f"materialization={report.parent}" in output
@@ -664,3 +676,45 @@ def test_rematerialize_cli_is_explicit_and_reports_paths(
         == 0
     )
     assert seen_render == [False, True]
+
+
+def test_rematerialize_rebuilds_a_reconstruction_cache_with_the_current_exporter(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from storage.artifact_contract import validate_reconstruction_materialization_contract
+    from tests.reconstruction.test_reconstruction_persist import _persist
+
+    record_dir = _persist(tmp_path)
+    record_id = record_dir.name
+    repo = StorageRepo(tmp_path)
+    revision_id = repo.read_json(record_dir / "record.json")["active_revision_id"]
+    source_before = _tree_bytes(record_dir)
+    canonical_model = repo.layout.record_revision_model_path(record_id, revision_id)
+    monkeypatch.setattr(
+        rematerialize_module,
+        "compile_model",
+        _fake_compile(canonical_model, record_dir),
+    )
+
+    result = rematerialize_record(repo_root=tmp_path, record_id=record_id)
+
+    assert _tree_bytes(record_dir) == source_before
+    materialization = repo.layout.record_materialization_dir(record_id)
+    assert (materialization / "model.urdf").read_text(encoding="utf-8") == "<robot name='new'/>"
+    report = repo.read_json(materialization / "compile_report.json")
+    assert report["usdcraft"]["rematerialization_transaction_id"] == result.transaction_id
+    manifest = repo.read_json(
+        repo.layout.record_revision_reconstruction_path(record_id, revision_id)
+    )
+    assert (
+        report["usdcraft"]["promotion_transaction_id"]
+        == (manifest["usdcraft"]["promotion_transaction_id"])
+    )
+    contract = validate_reconstruction_materialization_contract(
+        materialization,
+        manifest,
+        phase="canonical",
+        revision_dir=repo.layout.record_revision_dir(record_id, revision_id),
+    )
+    assert contract.ok, contract.summary()

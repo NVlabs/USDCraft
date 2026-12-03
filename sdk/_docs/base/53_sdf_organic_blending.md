@@ -85,6 +85,7 @@ instead of three glued cylinders.
 
 - Meshing cost scales with bounding volume / edge_length³. Keep bounds tight
   (they are by default) and do not use a finer edge_length than the smallest
-  feature requires.
-- Deeply nested fields evaluate every primitive per sample point; prefer a
-  handful of well-placed primitives over dozens.
+  feature requires; a wall or rib thinner than `edge_length` is not resolved.
+- Fields built from the `sdf_*` primitives and the operations above are sampled
+  in one vectorised pass, so a few dozen primitives mesh in seconds. A custom
+  `Sdf(fn, bounds)` is evaluated point by point and is much slower.

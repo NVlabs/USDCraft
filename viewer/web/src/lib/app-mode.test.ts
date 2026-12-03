@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { appModeFromSearch, searchWithAppMode } from "@/lib/app-mode";
+import { appModeFromSearch } from "@/lib/app-mode";
 
 describe("app mode URL state", () => {
   it("defaults unknown and absent values to the Generation viewer", () => {
@@ -26,22 +26,5 @@ describe("app mode URL state", () => {
 
   it("selects the canonical Recon Viewer", () => {
     expect(appModeFromSearch("?mode=reconstruction")).toBe("reconstruction");
-  });
-
-  it("changes only mode and preserves record browsing state", () => {
-    const original = "?record=rec_1&q=lamp&pose=%7B%7D";
-    const reconstruction = searchWithAppMode(original, "reconstruction");
-    expect(reconstruction).toContain("record=rec_1");
-    expect(reconstruction).toContain("q=lamp");
-    expect(reconstruction).toContain("pose=%7B%7D");
-    expect(reconstruction).toContain("mode=reconstruction");
-
-    expect(searchWithAppMode(reconstruction, "generation")).toBe(original);
-  });
-
-  it("clears mode-specific state when changing products", () => {
-    expect(
-      searchWithAppMode("?mode=reconstruction&recon-record=rec_reconstruction_001&record=rec_1", "generation"),
-    ).toBe("?record=rec_1");
   });
 });

@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,25 @@ def test_materialization_signature_does_not_follow_directory_symlinks(tmp_path: 
     assert sum(entry[1] for entry in materialization_signature(root)) == 1001
 
 
+def _wait_for_ctime_after(directory: Path, ctime_ns: int) -> None:
+    """Wait until the filesystem stamps a change later than ``ctime_ns``.
+
+    Inode change times come from a coarse kernel clock (a few milliseconds per tick), so an edit
+    right after a stat can carry the same ctime; the cache keys on ctime to detect such edits.
+    """
+
+    probe = directory / ".ctime_probe"
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline:
+        probe.write_bytes(b"")
+        if probe.stat().st_ctime_ns > ctime_ns:
+            probe.unlink()
+            return
+        time.sleep(0.001)
+    probe.unlink()
+    pytest.fail("filesystem ctime did not advance within one second")
+
+
 @pytest.mark.parametrize("change", ["rename", "older_edit", "preserved_mtime", "replace"])
 def test_cache_invalidates_metadata_collisions_without_content_reads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
@@ -75,6 +95,7 @@ def test_cache_invalidates_metadata_collisions_without_content_reads(
     result = MaterializationDisplayResult(status="available", issues=())
     cache.put("rec_test", "rev_000001", tmp_path, result)
     assert cache.get("rec_test", "rev_000001", tmp_path) is result
+    _wait_for_ctime_after(tmp_path, max(entry[3] for entry in initial or ()))
     if change == "rename":
         older.rename(tmp_path / "renamed")
     elif change == "replace":

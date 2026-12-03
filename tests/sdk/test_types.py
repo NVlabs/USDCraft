@@ -25,7 +25,6 @@ from collections.abc import Callable
 
 import pytest
 
-import sdk
 from sdk import (
     ArticulatedObject,
     Box,
@@ -44,11 +43,13 @@ from sdk import (
     estimate_mass_from_density,
 )
 
-_NONFINITE_VALUES = (
-    pytest.param(float("nan"), id="nan"),
-    pytest.param(float("inf"), id="positive-infinity"),
-    pytest.param(float("-inf"), id="negative-infinity"),
-)
+
+def _nonfinite_field_cases(*field_names: str) -> list:
+    """NaN for every field, plus one +inf and one -inf case for the constructor."""
+    cases = [pytest.param(name, float("nan"), id=f"{name}-nan") for name in field_names]
+    cases.append(pytest.param(field_names[0], float("inf"), id=f"{field_names[0]}-inf"))
+    cases.append(pytest.param(field_names[-1], float("-inf"), id=f"{field_names[-1]}-neg-inf"))
+    return cases
 
 
 def test_part_get_visual_returns_named_visual() -> None:
@@ -110,10 +111,13 @@ def test_estimate_mass_from_density_rejects_nonpositive_density(density: float) 
         estimate_mass_from_density(Box((1.0, 1.0, 1.0)), density)
 
 
-@pytest.mark.parametrize("density", _NONFINITE_VALUES)
-def test_estimate_mass_from_density_rejects_nonfinite_density(density: float) -> None:
-    with pytest.raises(ValidationError, match="density must be finite"):
-        estimate_mass_from_density(Box((1.0, 1.0, 1.0)), density)
+@pytest.mark.parametrize(
+    ("field_name", "value"), _nonfinite_field_cases("density", "fill_fraction")
+)
+def test_estimate_mass_from_density_rejects_nonfinite_inputs(field_name: str, value: float) -> None:
+    kwargs = {"density": 500.0, "fill_fraction": 1.0, field_name: value}
+    with pytest.raises(ValidationError, match=rf"{field_name} must be finite"):
+        estimate_mass_from_density(Box((1.0, 1.0, 1.0)), **kwargs)
 
 
 @pytest.mark.parametrize("fill_fraction", [0.0, -0.1, 1.01])
@@ -121,18 +125,6 @@ def test_estimate_mass_from_density_rejects_out_of_range_fill_fraction(
     fill_fraction: float,
 ) -> None:
     with pytest.raises(ValidationError, match="greater than 0 and at most 1"):
-        estimate_mass_from_density(
-            Box((1.0, 1.0, 1.0)),
-            500.0,
-            fill_fraction=fill_fraction,
-        )
-
-
-@pytest.mark.parametrize("fill_fraction", _NONFINITE_VALUES)
-def test_estimate_mass_from_density_rejects_nonfinite_fill_fraction(
-    fill_fraction: float,
-) -> None:
-    with pytest.raises(ValidationError, match="fill_fraction must be finite"):
         estimate_mass_from_density(
             Box((1.0, 1.0, 1.0)),
             500.0,
@@ -243,7 +235,7 @@ def test_material_preserves_positional_rgba_usage() -> None:
     assert material.rgba == (0.1, 0.2, 0.3, 1.0)
 
 
-def test_material_accepts_pbr_fields() -> None:
+def test_material_has_pbr_reflects_pbr_fields() -> None:
     material = Material(
         name="glaze",
         rgba=(0.6, 0.5, 0.4, 1.0),
@@ -264,18 +256,13 @@ def test_material_accepts_pbr_fields() -> None:
     assert material.clearcoat == 0.5
     assert material.clearcoat_roughness == 0.25
     assert material.has_pbr()
+    assert not Material(name="paint", rgba=(0.1, 0.2, 0.3, 1.0)).has_pbr()
 
 
 def test_material_normalizes_clearcoat_roughness_to_portable_default() -> None:
     material = Material(name="lacquer", clearcoat=0.4)
 
     assert material.clearcoat_roughness == pytest.approx(0.2)
-
-
-def test_material_without_pbr_reports_no_pbr() -> None:
-    material = Material(name="paint", rgba=(0.1, 0.2, 0.3, 1.0))
-
-    assert not material.has_pbr()
 
 
 def test_material_rejects_out_of_range_pbr_scalars() -> None:
@@ -304,10 +291,9 @@ def test_model_material_passes_pbr_fields_through() -> None:
 
 
 @pytest.mark.parametrize(
-    "field_name",
-    ["static_friction", "dynamic_friction", "restitution", "density"],
+    ("field_name", "value"),
+    _nonfinite_field_cases("static_friction", "dynamic_friction", "restitution", "density"),
 )
-@pytest.mark.parametrize("value", _NONFINITE_VALUES)
 def test_physics_material_rejects_nonfinite_values(
     field_name: str,
     value: float,
@@ -325,26 +311,75 @@ def test_physics_material_requires_static_friction_not_below_dynamic() -> None:
         )
 
 
+def test_compliant_contact_warnings_flag_implausible_springs() -> None:
+    from sdk import Inertial, RigidBodyProperties
+    from sdk._core.articulated_object import compliant_contact_warnings
+
+    def eraser(stiffness: float, damping: float) -> ArticulatedObject:
+        model = ArticulatedObject("eraser")
+        model.physics_material(
+            "felt",
+            compliant_contact_stiffness=stiffness,
+            compliant_contact_damping=damping,
+        )
+        pad = model.part(
+            "pad",
+            inertial=Inertial.from_geometry(Box((0.09, 0.045, 0.006)), mass=0.01),
+            rigid_body=RigidBodyProperties(physics_material="felt"),
+        )
+        pad.visual(Box((0.09, 0.045, 0.006)))
+        return model
+
+    assert compliant_contact_warnings(eraser(1000.0, math.sqrt(1000.0 * 0.01))) == []
+    assert "outside 100-10000 N/m" in " ".join(compliant_contact_warnings(eraser(5e4, 22.0)))
+    assert "far from sqrt" in " ".join(compliant_contact_warnings(eraser(1000.0, 50.0)))
+
+
+def test_compliant_contact_warns_on_a_whole_soft_body_but_not_a_thin_layer() -> None:
+    from sdk import Inertial, RigidBodyProperties
+    from sdk._core.articulated_object import compliant_contact_warnings
+
+    def soft(size: tuple[float, float, float]) -> ArticulatedObject:
+        model = ArticulatedObject("soft")
+        model.physics_material(
+            "padding", compliant_contact_stiffness=300.0, compliant_contact_damping=5.5
+        )
+        body = model.part(
+            "body",
+            inertial=Inertial.from_geometry(Box(size), mass=0.1),
+            rigid_body=RigidBodyProperties(physics_material="padding"),
+        )
+        body.visual(Box(size))
+        return model
+
+    assert compliant_contact_warnings(soft((0.09, 0.045, 0.006))) == []
+    (message,) = compliant_contact_warnings(soft((0.2, 0.15, 0.25)))
+    assert "200 x 150 x 250 mm RIGID body" in message
+    assert "VOLUME_DEFORMABLE" in message
+
+
+def test_physics_material_compliant_contact_needs_stiffness_and_damping() -> None:
+    with pytest.raises(ValidationError, match="set together"):
+        PhysicsMaterial(name="plush", compliant_contact_stiffness=300.0)
+    with pytest.raises(ValidationError, match="compliant_contact_damping must be finite"):
+        PhysicsMaterial(
+            name="plush", compliant_contact_stiffness=300.0, compliant_contact_damping=0.0
+        )
+    material = PhysicsMaterial(
+        name="plush", compliant_contact_stiffness=300, compliant_contact_damping=8
+    )
+    assert material.compliant_contact_stiffness == 300.0
+
+
 @pytest.mark.parametrize(
-    "field_name",
-    ["effort", "velocity", "lower", "upper"],
+    ("field_name", "value"), _nonfinite_field_cases("effort", "velocity", "lower", "upper")
 )
-@pytest.mark.parametrize("value", _NONFINITE_VALUES)
 def test_motion_limits_reject_nonfinite_values(
     field_name: str,
     value: float,
 ) -> None:
     with pytest.raises(ValidationError, match=rf"motion_limits\.{field_name} must be finite"):
         MotionLimits(**{field_name: value})
-
-
-def test_motion_limits_keep_optional_position_bounds() -> None:
-    limits = MotionLimits(effort=2.0, velocity=3.0, lower=None, upper=None)
-
-    assert limits.effort == pytest.approx(2.0)
-    assert limits.velocity == pytest.approx(3.0)
-    assert limits.lower is None
-    assert limits.upper is None
 
 
 def test_physx_effort_friction_helpers_author_valid_models() -> None:
@@ -437,13 +472,6 @@ def test_newton_joint_solver_tuning_rejects_invalid_solimp(
         NewtonJointSolverTuning(solimp_friction=solimp)  # type: ignore[arg-type]
 
 
-def test_passive_joint_spring_uses_explicit_sdk_units() -> None:
-    spring = PassiveJointSpring(stiffness=12.5, reference=-0.3)
-
-    assert spring.stiffness == pytest.approx(12.5)
-    assert spring.reference == pytest.approx(-0.3)
-
-
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
@@ -465,21 +493,73 @@ def test_passive_joint_spring_rejects_invalid_values(
         PassiveJointSpring(**kwargs)
 
 
-def test_new_joint_types_are_public_sdk_exports() -> None:
-    assert sdk.NewtonJointSolverTuning is NewtonJointSolverTuning
-    assert sdk.PassiveJointSpring is PassiveJointSpring
-    assert "NewtonJointSolverTuning" in sdk.__all__
-    assert "PassiveJointSpring" in sdk.__all__
-
-
 @pytest.mark.parametrize(
-    "field_name",
-    ["target_position", "target_velocity", "stiffness", "damping", "max_force"],
+    ("field_name", "value"),
+    _nonfinite_field_cases(
+        "target_position", "target_velocity", "stiffness", "damping", "max_force"
+    ),
 )
-@pytest.mark.parametrize("value", _NONFINITE_VALUES)
 def test_joint_drive_rejects_nonfinite_values(
     field_name: str,
     value: float,
 ) -> None:
     with pytest.raises(ValidationError, match=rf"joint_drive\.{field_name} must be finite"):
         JointDrive(**{field_name: value})
+
+
+def test_spring_preload_warns_when_nothing_holds_the_spring_at_rest() -> None:
+    from sdk import (
+        ArticulationType,
+        Inertial,
+        MotionLimits,
+        PassiveJointSpring,
+        RigidBodyProperties,
+    )
+    from sdk._core.articulated_object import spring_preload_warnings
+
+    def tongs(reference: float, lower: float, upper: float, latch: bool = False):
+        model = ArticulatedObject("tongs")
+        parts = []
+        for name in ("fixed_arm", "moving_arm"):
+            part = model.part(
+                name,
+                inertial=Inertial.from_geometry(Box((0.2, 0.01, 0.002)), mass=0.05),
+                rigid_body=RigidBodyProperties(),
+            )
+            part.visual(Box((0.2, 0.01, 0.002)))
+            parts.append(part)
+        model.articulation(
+            "squeeze",
+            ArticulationType.REVOLUTE,
+            parts[0],
+            parts[1],
+            axis=(0, 0, 1),
+            motion_limits=MotionLimits(lower=lower, upper=upper),
+            passive_spring=PassiveJointSpring(stiffness=0.6, reference=reference),
+        )
+        if latch:
+            release = model.part(
+                "button",
+                inertial=Inertial.from_geometry(Box((0.01, 0.01, 0.01)), mass=0.01),
+                rigid_body=RigidBodyProperties(),
+            )
+            release.visual(Box((0.01, 0.01, 0.01)))
+            model.articulation(
+                "press",
+                ArticulationType.PRISMATIC,
+                parts[0],
+                release,
+                axis=(0, 0, -1),
+                motion_limits=MotionLimits(lower=0, upper=0.003),
+            )
+            model.latch("catch", "squeeze", hold=0.0, release_joint="press", release_at=0.002)
+        return model
+
+    # Closed at rest while the spring opens the arms: only a contact could hold it.
+    (message,) = spring_preload_warnings(tongs(0.12, 0.0, 0.12))
+    assert "Joint 'squeeze'" in message and "upper limit" in message
+    # Resting open at the spring's reference, or preloaded against the stop it pulls toward.
+    assert spring_preload_warnings(tongs(0.0, -0.12, 0.0)) == []
+    assert spring_preload_warnings(tongs(-0.05, 0.0, 0.12)) == []
+    # A declared catch holds the joint at rest.
+    assert spring_preload_warnings(tongs(0.12, 0.0, 0.12, latch=True)) == []

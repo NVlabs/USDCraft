@@ -207,6 +207,13 @@ INCORPORATED = [
         "[`NOTICE`](NOTICE); upstream [github.com/CadQuery/cadquery](https://github.com/CadQuery/cadquery)",
     ),
     (
+        "Montserrat (letter outlines of the README wordmark)",
+        "OFL-1.1",
+        "Copyright 2024 The Montserrat.Git Project Authors",
+        "`docs/images/usdcraft-wordmark-light.svg`, `docs/images/usdcraft-wordmark-dark.svg`",
+        "[`third_party/upstream_licenses/montserrat/OFL.txt`](third_party/upstream_licenses/montserrat/OFL.txt)",
+    ),
+    (
         "DejaVu Sans and DejaVu Sans Bold",
         "Bitstream-Vera AND Arev terms (DejaVu changes public domain)",
         "Copyright 2003 Bitstream, Inc.; Arev glyphs Copyright 2006 Tavmjong Bah",

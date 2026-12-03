@@ -40,9 +40,15 @@ from usdcraft.compile.feedback import build_compile_signal_bundle
 from usdcraft.compile.models import CompileReport, CompileSignalBundle
 from usdcraft.compile.mp_utils import get_mp_context
 from usdcraft.compile.physics_checks import (
+    _check_generation_deformable_bodies,
     _check_generation_gravity_hold_coverage,
+    _check_generation_inside_out_surface,
+    _check_generation_light_links,
     _check_generation_physics_completeness,
     _check_generation_physx_armature_stability,
+    _check_generation_repeated_visual,
+    _check_generation_rod_armature,
+    _check_generation_sibling_link_contact,
 )
 from usdcraft.compile.test_report import (
     _build_test_report,
@@ -203,6 +209,38 @@ def _compile_urdf_report_impl(
     urdf_xml = _extract_urdf_xml(globals_dict, validate_export=not run_checks)
     if not isinstance(urdf_xml, str):
         raise ValueError("object_model must compile into an exportable XML payload")
+    object_model_for_diagnostics = globals_dict.get("object_model")
+    simulation: dict[str, object] | None = None
+    if object_model_for_diagnostics is not None:
+        from sdk._core._simulation_fidelity import simulation_fidelity_declaration
+
+        simulation, fidelity_warnings = simulation_fidelity_declaration(
+            object_model_for_diagnostics
+        )
+        warnings.extend(fidelity_warnings)
+    if object_model_for_diagnostics is not None:
+        from sdk._core._mesh.booleans import mesh_texture_warnings
+        from sdk._core.action_tests import action_test_warnings
+        from sdk._core.articulated_object import (
+            compliant_contact_warnings,
+            spring_preload_warnings,
+        )
+        from sdk._core.cable import cable_warnings
+        from sdk._core.interactions import feature_diagnostics, interaction_diagnostics
+        from sdk._core.rod import rod_warnings
+
+        warnings.extend(interaction_diagnostics(object_model_for_diagnostics))
+        warnings.extend(
+            action_test_warnings(object_model_for_diagnostics, asset_root=script_path.parent)
+        )
+        warnings.extend(feature_diagnostics(object_model_for_diagnostics))
+        warnings.extend(mesh_texture_warnings(object_model_for_diagnostics))
+        warnings.extend(cable_warnings(object_model_for_diagnostics))
+        warnings.extend(rod_warnings(object_model_for_diagnostics))
+        warnings.extend(spring_preload_warnings(object_model_for_diagnostics))
+        warnings.extend(
+            compliant_contact_warnings(object_model_for_diagnostics, asset_root=script_path.parent)
+        )
     artifacts: dict[str, str] = {}
     artifact_metrics: dict[str, object] = {}
     if usd_output_dir is not None:
@@ -268,6 +306,7 @@ def _compile_urdf_report_impl(
         artifacts=artifacts,
         artifact_metrics=artifact_metrics,
         notes=notes,
+        simulation=simulation,
     )
 
 
@@ -311,6 +350,7 @@ def _compile_worker(
             "signal_bundle": report.signal_bundle.to_dict(),
             "artifacts": report.artifacts,
             "artifact_metrics": report.artifact_metrics,
+            "simulation": report.simulation,
         }
         conn.send(payload)
     except BaseException as exc:
@@ -418,6 +458,7 @@ def compile_urdf_report_maybe_timeout(
         signal_bundle_payload = msg.get("signal_bundle")
         artifacts = msg.get("artifacts")
         artifact_metrics = msg.get("artifact_metrics")
+        simulation = msg.get("simulation")
         if not isinstance(urdf_xml, str):
             raise RuntimeError("URDF compile failed: missing urdf_xml from worker")
         if not isinstance(warnings, list):
@@ -437,6 +478,7 @@ def compile_urdf_report_maybe_timeout(
             else {},
             artifact_metrics=dict(artifact_metrics) if isinstance(artifact_metrics, dict) else {},
             notes=[str(n) for n in notes],
+            simulation=dict(simulation) if isinstance(simulation, dict) else None,
         )
 
     error_text = str(msg.get("error", "Unknown compile worker error")).strip()
@@ -617,6 +659,12 @@ def _run_compiler_owned_baseline_tests(
             allowed_overlaps=(),
         )
     _check_generation_physx_armature_stability(ctx, object_model)
+    _check_generation_rod_armature(ctx, object_model)
+    _check_generation_deformable_bodies(ctx, object_model, asset_root=script_path.parent)
+    _check_generation_light_links(ctx, object_model)
+    _check_generation_sibling_link_contact(ctx, object_model)
+    _check_generation_repeated_visual(ctx, object_model)
+    _check_generation_inside_out_surface(ctx, object_model, asset_root=script_path.parent)
     _check_generation_gravity_hold_coverage(
         ctx,
         object_model,

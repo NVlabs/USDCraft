@@ -48,6 +48,7 @@ from threading import Event
 from typing import Any
 
 from usdcraft.pipeline.batch import ProviderBatchRowResult
+from usdcraft.pipeline.refusal import AuthorBlockedError
 
 WorkerPrimitive = Callable[[dict[str, Any], str, Callable[[str], None]], Any]
 
@@ -102,43 +103,20 @@ def _descendant_groups(pid: int) -> set[int]:
     return {group for child, _, group in processes if child in descendants} - {os.getpgrp()}
 
 
-def _group_is_live(group: int) -> bool:
-    """Whether ``group`` still has a member that is not a zombie (``ps`` state ``Z``)."""
-    listing = subprocess.check_output(["ps", "-axo", "pgid=,stat="], text=True, timeout=2)
-    for line in listing.splitlines():
-        fields = line.split()
-        if not fields or int(fields[0]) != group:
-            continue
-        if len(fields) < 2 or not fields[1].startswith("Z"):
-            return True
-    return False
-
-
 def _stop_group(process: subprocess.Popen) -> None:
-    first_error: Exception | None = None
     try:
-        # Codex and auxiliary subprocesses start separate sessions under this worker. Signal every
-        # group before reporting a failure so one inaccessible group cannot leave the others alive.
-        for group in sorted(_descendant_groups(process.pid) - {process.pid}):
+        # Codex and auxiliary subprocesses start separate sessions under this worker.
+        for group in _descendant_groups(process.pid) - {process.pid}:
             try:
                 os.killpg(group, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            except PermissionError as exc:
-                # macOS may return EPERM after the last live member of a group exits, including
-                # while only unreaped zombies remain. Ignore only such a group; a live
-                # inaccessible group is a real failure.
-                try:
-                    live = _group_is_live(group)
-                except Exception:
-                    live = True
-                if live and first_error is None:
-                    first_error = exc
-            except Exception as exc:
-                if first_error is None:
-                    first_error = exc
-        if first_error is not None:
-            raise first_error
+            except PermissionError:
+                # macOS may return EPERM after the last member of a group exits.
+                # Ignore only an absent group; a live inaccessible group is a real failure.
+                listing = subprocess.check_output(["ps", "-axo", "pgid="], text=True, timeout=2)
+                if group in {int(value) for value in listing.split()}:
+                    raise
     finally:
         # Always stop the worker, including when descendant enumeration fails.
         try:
@@ -255,6 +233,7 @@ def execute_with_deadline(
     snapshot = control / "snapshot.json"
     payload = outcome.get("result", {}) if outcome else {}
     succeeded = state == product.success_status
+    blocked = state == "blocked"
     _write_json(
         snapshot,
         {
@@ -298,12 +277,18 @@ def execute_with_deadline(
             f"Run exceeded {timeout_seconds:g} seconds"
             if state == "timeout"
             else None
-            if succeeded
+            if succeeded or blocked
             else (outcome or {}).get("error_type", state)
         ),
         elapsed_seconds=round(elapsed, 3),
         timeout_seconds=timeout_seconds,
         snapshot_path=snapshot,
+        blocked_reason=(outcome or {}).get("blocked_reason") if blocked else None,
+        refusal_path=(
+            Path(outcome["refusal_path"])
+            if blocked and outcome and outcome.get("refusal_path")
+            else None
+        ),
     )
 
 
@@ -329,6 +314,14 @@ def run_worker(control: Path, worker: WorkerPrimitive | None = None) -> None:
         primitive = worker if worker is not None else _resolve_worker(str(transport["worker"]))
         result = primitive(arguments, arm, report)
         outcome = {"status": result.status, "result": result.to_dict()}
+    except AuthorBlockedError as exc:
+        # A refusal is an outcome: its reason is the Author's own summary, never a transport body.
+        outcome = {
+            "status": "blocked",
+            "error_type": type(exc).__name__,
+            "blocked_reason": exc.summary,
+            "refusal_path": str(exc.refusal_path) if exc.refusal_path is not None else None,
+        }
     except BaseException as exc:
         # Never persist arbitrary transport exception bodies or credentials.
         outcome = {"status": "failed", "error_type": type(exc).__name__}

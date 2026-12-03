@@ -352,6 +352,16 @@ def build_object_model() -> ArticulatedObject:
         mass=2.8,
         origin=Origin(xyz=(0.000, 0.000, 0.0275)),
     )
+    # Pinch the front base's edge below the keys.
+    model.interaction(
+        "pick_up",
+        "pick",
+        "chassis",
+        point=(0.000, -0.100, 0.009),
+        approach=(0.0, 1.0, 0.0),
+        closing=(0.0, 0.0, 1.0),
+        width=0.018,
+    )
 
     white_key_width = 0.0222
     white_key_pitch = 0.0235

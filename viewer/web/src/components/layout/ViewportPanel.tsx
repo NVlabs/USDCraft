@@ -18,13 +18,17 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { FolderOpen, Ruler } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent, type JSX, type ReactNode } from "react";
+import { Ruler } from "lucide-react";
+import { useState, type JSX, type ReactNode } from "react";
 import type * as THREE from "three";
 
+import type { InteractionOverlaySpec } from "@/components/viewer3d/interaction-overlay";
 import { SceneCanvas, type SnapshotExporter } from "@/components/viewer3d/SceneCanvas";
+import { SimulationTimeline } from "@/components/viewer3d/SimulationTimeline";
+import type { DecodedPlayback, PlaybackClock } from "@/lib/simulation-playback";
 import type { RenderOptions } from "@/components/viewer3d/useRenderOptions";
 import type { UrdfSpec } from "@/components/viewer3d/urdf-parser";
+import type { PhysicsLiquid } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface ViewportPanelProps {
@@ -33,6 +37,11 @@ interface ViewportPanelProps {
   selectionKey: string | null;
   jointPoseSignal: Map<string, number>;
   renderOptions: RenderOptions;
+  interactionOverlay?: InteractionOverlaySpec | null;
+  liquids?: readonly PhysicsLiquid[] | null;
+  /** A stored simulation playing on the model, with its timeline; null shows the rest pose. */
+  simulationPlayback?: { data: DecodedPlayback; clock: PlaybackClock; title: string } | null;
+  onCloseSimulation?: () => void;
   onUrdfSpecChange: (spec: UrdfSpec | null, jointNodes: Map<string, THREE.Object3D> | null) => void;
   onInvalidateReady?: (invalidate: (() => void) | null) => void;
   onSnapshotReady?: (snapshot: SnapshotExporter | null) => void;
@@ -55,7 +64,6 @@ interface ViewportPanelProps {
   }) => void;
   overlayNotice?: ReactNode;
   disabledOverlay?: ReactNode;
-  allowLocalUsdFile?: boolean;
 }
 
 /** Width × depth × height of the loaded model, in metres (scene Y is up). */
@@ -71,25 +79,18 @@ export function ViewportPanel({
   selectionKey,
   jointPoseSignal,
   renderOptions,
+  interactionOverlay = null,
+  liquids = null,
+  simulationPlayback = null,
+  onCloseSimulation,
   onUrdfSpecChange,
   onInvalidateReady,
   onSnapshotReady,
   onLoadStateChange,
   overlayNotice,
   disabledOverlay,
-  allowLocalUsdFile = true,
 }: ViewportPanelProps): JSX.Element {
-  const [localUsdFile, setLocalUsdFile] = useState<File | null>(null);
   const [modelSize, setModelSize] = useState<{ x: number; y: number; z: number } | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  useEffect(() => {
-    setLocalUsdFile(null);
-  }, [selectionKey]);
-
-  const handleLocalUsdFile = (event: ChangeEvent<HTMLInputElement>): void => {
-    setLocalUsdFile(event.target.files?.[0] ?? null);
-    event.target.value = "";
-  };
 
   // Map from useRenderOptions format to RenderOptionsPanel format for SceneCanvas
   const sceneRenderOptions = {
@@ -103,6 +104,8 @@ export function ViewportPanel({
     autoAnimate: renderOptions.autoAnimate,
     showJointOverlay: renderOptions.showJointOverlay,
     showFloatingBodies: renderOptions.showFloatingBodies,
+    showLiquids: renderOptions.showLiquids,
+    authoredTransparency: renderOptions.authoredTransparency,
   };
 
   return (
@@ -120,15 +123,25 @@ export function ViewportPanel({
             selectionKey={selectionKey}
             jointPoseSignal={jointPoseSignal}
             renderOptions={sceneRenderOptions}
+            interactionOverlay={interactionOverlay}
+            liquids={liquids}
+            simulationPlayback={simulationPlayback}
             onUrdfSpecChange={onUrdfSpecChange}
             onInvalidateReady={onInvalidateReady}
             onSnapshotReady={onSnapshotReady}
             onBoundsChange={setModelSize}
             onLoadStateChange={onLoadStateChange}
-            localUsdFile={localUsdFile}
           />
         </div>
       </div>
+      {simulationPlayback && !disabledOverlay ? (
+        <SimulationTimeline
+          playback={simulationPlayback.data}
+          clock={simulationPlayback.clock}
+          title={simulationPlayback.title}
+          onClose={() => onCloseSimulation?.()}
+        />
+      ) : null}
       {modelSize && !disabledOverlay ? (
         <div
           className="pointer-events-none absolute bottom-3 left-3 z-[6] flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--surface-glass)] px-2.5 py-1.5 font-mono text-[9px] text-[var(--text-secondary)] shadow-[0_6px_20px_rgba(0,0,0,0.18)] backdrop-blur-md"
@@ -139,28 +152,6 @@ export function ViewportPanel({
           {formatModelDimensions(modelSize)}
         </div>
       ) : null}
-      {allowLocalUsdFile ? <div className="absolute right-3 top-3 z-[6] flex items-center gap-2">
-        {localUsdFile ? (
-          <span className="max-w-48 truncate rounded bg-black/55 px-2 py-1 font-mono text-[9px] text-white/80">
-            {localUsdFile.name}
-          </span>
-        ) : null}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".usd,.usda,.usdc,.usdz"
-          className="hidden"
-          onChange={handleLocalUsdFile}
-        />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface-glass)] px-2.5 py-1.5 text-[9.5px] font-medium text-[var(--text-secondary)] shadow-[0_6px_20px_rgba(0,0,0,0.18)] backdrop-blur-md transition hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
-        >
-          <FolderOpen className="size-3 text-[var(--accent)]" />
-          Open local USD
-        </button>
-      </div> : null}
       {overlayNotice ? <div className="absolute inset-x-0 bottom-0 z-[5] p-3">{overlayNotice}</div> : null}
       {disabledOverlay ? <div className="absolute inset-0 z-10">{disabledOverlay}</div> : null}
     </section>

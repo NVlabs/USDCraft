@@ -108,6 +108,7 @@ class _BatchState:
     started_at: datetime | None = None
     completed: int = 0
     succeeded: int = 0
+    blocked: int = 0
     failed: int = 0
     slots: dict[int, _SlotState] = field(default_factory=dict)
     finished_rows: set[tuple[int | None, str | None]] = field(default_factory=set)
@@ -154,6 +155,8 @@ class _BatchState:
                 self.completed += 1
                 if slot.status in _SUCCESS_STATUSES:
                     self.succeeded += 1
+                elif slot.status == "blocked":
+                    self.blocked += 1
                 else:
                     self.failed += 1
             return
@@ -161,9 +164,11 @@ class _BatchState:
         if event.kind == "batch_finished":
             if event.succeeded is not None:
                 self.succeeded = max(event.succeeded, 0)
+            if event.blocked is not None:
+                self.blocked = max(event.blocked, 0)
             if event.failed is not None:
                 self.failed = max(event.failed, 0)
-            self.completed = min(self.succeeded + self.failed, self.total)
+            self.completed = min(self.succeeded + self.blocked + self.failed, self.total)
 
     def _idle_message(self) -> str:
         return f'{self.label} | activity="waiting for row"'
@@ -380,7 +385,7 @@ class ProviderBatchDisplay:
         global_row.add_row(
             Text(
                 f"Batch {state.completed}/{state.total} | active={active} | queued={queued} | "
-                f"success={state.succeeded} | failed={state.failed}",
+                f"success={state.succeeded} | blocked={state.blocked} | failed={state.failed}",
                 no_wrap=True,
             ),
             ProgressBar(
@@ -522,7 +527,7 @@ class ProviderBatchDisplay:
             failed = self._state.failed
             return (
                 f'{prefix} {self._state.label} Batch | activity="completed" | total={self._state.total} | '
-                f"succeeded={succeeded} | failed={failed}"
+                f"succeeded={succeeded} | blocked={self._state.blocked} | failed={failed}"
             )
         return None
 

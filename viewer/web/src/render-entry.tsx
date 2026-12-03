@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Headless review renderer entry (A2+).
+ * Headless review renderer entry.
  *
  * Mounts the SAME scene/loader/material stack the interactive viewer uses
  * (useThreeScene + useUrdfLoader: USDZ-first with URDF fallback, authored-PBR
@@ -67,12 +67,24 @@ interface RendererDiagnostics {
   assetRevisionKey: string | null;
 }
 
+/** Robot-frame (Z-up) axis-aligned bounds of the framed geometry, metres. */
+interface RobotBounds {
+  min: [number, number, number];
+  max: [number, number, number];
+}
+
+/** A review camera pose that may frame one link or visual instead of the whole model. */
+interface FocusedCameraPose extends ReviewCameraPose {
+  /** Link name or visual name to frame; omitted frames the whole model. */
+  focus?: string | null;
+}
+
 interface UsdcraftRenderer {
   load(baseFileUrl: string, assetRevisionKey?: string | null): Promise<void>;
   setProfile(profileId: string): string;
   partsLegend(): Record<string, string> | null;
   setJointPose(pose: Record<string, number>): void;
-  setCamera(pose: ReviewCameraPose): ResolvedReviewCamera;
+  setCamera(pose: FocusedCameraPose): ResolvedReviewCamera & { bounds: RobotBounds };
   renderOnce(): void;
   capturePng(): string;
   probeWebgl2(): { available: boolean; vendor: string | null; renderer: string | null };
@@ -87,18 +99,53 @@ declare global {
   }
 }
 
-function computeModelBoundingSphere(scene: THREE.Scene): THREE.Sphere | null {
+function computeModelBox(scene: THREE.Scene, focus: string | null = null): THREE.Box3 | null {
   const robot = scene.getObjectByName(ROBOT_GROUP_NAME);
   if (!robot) {
     return null;
   }
-  const box = new THREE.Box3().setFromObject(robot);
-  if (box.isEmpty()) {
+  const box = new THREE.Box3();
+  if (focus === null) {
+    box.setFromObject(robot);
+  } else {
+    // A visual matches by its object name (the authored visual or USD prim name) on any
+    // ancestor below the robot group; a link matches by its link name.
+    const named = (object: THREE.Object3D): boolean => {
+      for (let node: THREE.Object3D | null = object; node && node !== robot; node = node.parent) {
+        if (node.name === focus) return true;
+      }
+      return false;
+    };
+    robot.traverse((object) => {
+      if (
+        object instanceof THREE.Mesh &&
+        object.userData.usdcraftVisual === true &&
+        (object.userData.usdcraftLinkName === focus || named(object))
+      ) {
+        box.expandByObject(object);
+      }
+    });
+  }
+  return box.isEmpty() ? null : box;
+}
+
+function computeModelBoundingSphere(scene: THREE.Scene): THREE.Sphere | null {
+  const box = computeModelBox(scene);
+  if (!box) {
     return null;
   }
   const sphere = new THREE.Sphere();
   box.getBoundingSphere(sphere);
   return sphere;
+}
+
+/** Robot-frame (Z-up) bounds of a world-space (Y-up) box. */
+function robotBounds(box: THREE.Box3): RobotBounds {
+  // The viewer maps robot (x, y, z) to world (x, z, -y), so robot y = -world z, robot z = world y.
+  return {
+    min: [box.min.x, -box.max.z, box.min.y],
+    max: [box.max.x, -box.min.z, box.max.y],
+  };
 }
 
 const CLAY_MATERIAL = new THREE.MeshPhysicalMaterial({
@@ -120,7 +167,32 @@ let partsLegendCurrent: Record<string, string> | null = null;
  * Authored materials are always restored first and stashed on userData, so
  * switching between profiles never loses or mis-stashes authored PBR.
  */
-function applyReviewMaterialOverride(scene: THREE.Scene, profile: ReviewProfile): void {
+/**
+ * The parts-colour key of one visual mesh: its link, or under per-visual colouring
+ * `link/visual`, the visual being the nearest ancestor named like one of the link's authored
+ * visuals (USD prims keep the authored names; their child order is not preserved).
+ */
+function partsColourKey(
+  object: THREE.Object3D,
+  robot: THREE.Object3D,
+  profile: ReviewProfile,
+  visualNames: ReadonlyMap<string, ReadonlySet<string>>,
+): string | null {
+  const link = object.userData.usdcraftLinkName;
+  if (typeof link !== 'string' || link.length === 0) return null;
+  if (profile.partsColourBy === 'link') return link;
+  const names = visualNames.get(link);
+  for (let node: THREE.Object3D | null = object; node && node !== robot; node = node.parent) {
+    if (names?.has(node.name)) return `${link}/${node.name}`;
+  }
+  return link;
+}
+
+function applyReviewMaterialOverride(
+  scene: THREE.Scene,
+  profile: ReviewProfile,
+  visualNames: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+): void {
   const robot = scene.getObjectByName(ROBOT_GROUP_NAME);
   partsLegendCurrent = null;
   if (!robot) {
@@ -131,9 +203,9 @@ function applyReviewMaterialOverride(scene: THREE.Scene, profile: ReviewProfile)
     const linkNames = new Set<string>();
     robot.traverse((object) => {
       if (object instanceof THREE.Mesh && object.userData.usdcraftVisual === true) {
-        const link = object.userData.usdcraftLinkName;
-        if (typeof link === 'string' && link.length > 0) {
-          linkNames.add(link);
+        const key = partsColourKey(object, robot, profile, visualNames);
+        if (key !== null) {
+          linkNames.add(key);
         }
       }
     });
@@ -157,8 +229,8 @@ function applyReviewMaterialOverride(scene: THREE.Scene, profile: ReviewProfile)
     if (profile.clayOverride) {
       override = CLAY_MATERIAL;
     } else if (profile.partsColourOverride) {
-      const link = object.userData.usdcraftLinkName;
-      override = typeof link === 'string' ? partsMaterials.get(link) : undefined;
+      const key = partsColourKey(object, robot, profile, visualNames);
+      override = key !== null ? partsMaterials.get(key) : undefined;
     }
     if (override !== undefined) {
       object.userData.usdcraftAuthoredMaterial = object.material;
@@ -194,7 +266,6 @@ function RenderHarness() {
     gridGroup,
     axisGroup,
     invalidate,
-    null,
   );
   const jointController = useJointController(loaderState.jointNodes, loaderState.urdfSpec);
   const jointControllerRef = useRef(jointController);
@@ -217,10 +288,17 @@ function RenderHarness() {
 
   const loaderRef = useRef(loaderState);
   loaderRef.current = loaderState;
+  const visualNames = (): Map<string, Set<string>> =>
+    new Map(
+      (loaderRef.current.urdfSpec?.links ?? []).map((link) => [
+        link.name,
+        new Set(link.visuals.map((visual) => visual.name).filter((name): name is string => !!name)),
+      ]),
+    );
   const sceneRef = useRef(sceneState);
   sceneRef.current = sceneState;
   // One bounding sphere per loaded model, shared by every orbit view so the
-  // object's on-screen scale cannot drift between images (A2+ point 8).
+  // object's on-screen scale cannot drift between images.
   const sphereRef = useRef<THREE.Sphere | null>(null);
 
   const api = useMemo<UsdcraftRenderer>(() => {
@@ -254,7 +332,8 @@ function RenderHarness() {
         const profile = resolveReviewProfile(profileId);
         profileRef.current = profile;
         if (state.scene) {
-          applyReviewMaterialOverride(state.scene, profile);
+          applyReviewMaterialOverride(state.scene, profile, visualNames());
+          state.scene.background = new THREE.Color(profile.background);
           state.invalidate();
         }
         return profile.id;
@@ -272,7 +351,7 @@ function RenderHarness() {
           sceneRef.current.invalidate,
         );
       },
-      setCamera(pose: ReviewCameraPose) {
+      setCamera(pose: FocusedCameraPose) {
         const state = sceneRef.current;
         if (!state.scene || !state.camera || !state.controls) {
           throw new Error('scene not ready');
@@ -280,18 +359,32 @@ function RenderHarness() {
         // Profile materials must be in place before the sphere is computed the
         // first time (material overrides do not change bounds, but a late
         // profile switch after capture would).
-        applyReviewMaterialOverride(state.scene, profileRef.current);
+        applyReviewMaterialOverride(state.scene, profileRef.current, visualNames());
         if (!sphereRef.current) {
           sphereRef.current = computeModelBoundingSphere(state.scene);
         }
-        const sphere = sphereRef.current;
+        const focus = pose.focus ?? null;
+        const box = computeModelBox(state.scene, focus);
+        if (!box) {
+          throw new Error(
+            focus === null ? 'no robot geometry to frame' : `no link or visual named ${focus}`,
+          );
+        }
+        let sphere = sphereRef.current;
+        if (focus !== null) {
+          sphere = new THREE.Sphere();
+          box.getBoundingSphere(sphere);
+        }
         if (!sphere) {
           throw new Error('no robot geometry to frame');
         }
-        const resolved = resolveReviewCamera(
-          { ...pose, fovDeg: pose.fovDeg ?? profileRef.current.fovDeg },
-          sphere,
-        );
+        const cameraPose: ReviewCameraPose = {
+          azimuthDeg: pose.azimuthDeg,
+          elevationDeg: pose.elevationDeg,
+          distanceFactor: pose.distanceFactor,
+          fovDeg: pose.fovDeg ?? profileRef.current.fovDeg,
+        };
+        const resolved = resolveReviewCamera(cameraPose, sphere);
         state.camera.fov = resolved.fovDeg;
         state.camera.position.fromArray(resolved.eye);
         state.camera.near = Math.max(resolved.distance / 1000, 0.001);
@@ -300,7 +393,7 @@ function RenderHarness() {
         state.controls.target.fromArray(resolved.center);
         state.controls.update();
         state.invalidate();
-        return resolved;
+        return { ...resolved, bounds: robotBounds(box) };
       },
       renderOnce() {
         const state = sceneRef.current;

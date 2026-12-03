@@ -77,8 +77,9 @@ def run_reconstruction_row(
 ) -> Any:
     """Worker primitive: run one Reconstruction row in the supervised child process."""
 
-    for name in ("repo_root", "source", "semantic_image"):
-        arguments[name] = Path(arguments[name])
+    for name in ("repo_root", "source", "semantic_image", "photo_evidence"):
+        if name in arguments:
+            arguments[name] = Path(arguments[name])
     if arm == "codex":
         from usdcraft.reconstruction.command import (
             execute_reconstruction,

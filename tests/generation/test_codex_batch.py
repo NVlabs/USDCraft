@@ -64,6 +64,7 @@ def _repo(tmp_path: Path) -> Path:
     return root
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("configured", [False, True])
 def test_missing_codex_cli_fails_before_rows_in_real_subprocess(tmp_path, configured):
     csv = tmp_path / "jobs.csv"
@@ -218,13 +219,6 @@ def test_codex_batch_rejects_provider_only_api_style(tmp_path, monkeypatch, caps
     # An empty Provider-only cell is simply unused.
     csv.write_text("row_id,prompt,image_path,api_style\na,a lamp,,\n")
     assert main(["generation-codex-batch", str(csv), "--validate-only", "--json"]) == 0
-
-
-def test_codex_batch_has_no_time_limit_or_provider_options(tmp_path):
-    for flag, value in (("--timeout", "60"), ("--run-timeout", "60"), ("--api-style", "responses")):
-        with pytest.raises(SystemExit) as exc:
-            main(["generation-codex-batch", str(tmp_path / "jobs.csv"), flag, value])
-        assert exc.value.code == 2
 
 
 def test_codex_batch_validate_only_needs_no_runtime_or_inputs(tmp_path, capsys):

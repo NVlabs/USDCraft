@@ -1,3 +1,6 @@
+DejaVu fonts (DejaVuSans.ttf, DejaVuSans-Bold.ttf), vendored so TextureCanvas text rendering does not
+depend on a system font. Full license text follows (https://dejavu-fonts.github.io/License.html).
+
 Fonts are (c) Bitstream (see below). DejaVu changes are in public domain.
 Glyphs imported from Arev fonts are (c) Tavmjong Bah (see below)
 

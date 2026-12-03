@@ -106,6 +106,7 @@ def execute_codex_generation_batch(
                 reasoning=row_reasoning,
                 label=row.label,
                 keep_workspace=keep_workspace,
+                image_observation=row.image_observation,
                 batch_context=dict(batch_context),
             ),
             arm="codex",

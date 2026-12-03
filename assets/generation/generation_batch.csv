@@ -1,5 +1,5 @@
 row_id,prompt,image_path,label
-desk_lamp,"A desk lamp with a weighted round base, a two-segment articulated arm with friction hinges, and a rotating conical shade.",,Desk lamp
+tote_bag,"A cotton canvas tote bag with two shoulder straps, lying flat on a table.",,Tote bag
 kitchen_cabinet,"A kitchen base cabinet with two hinged doors on the bottom and one full-extension drawer on top, with bar handles.",,Kitchen cabinet
-forklift,,forklift.jpg,Forklift
-microwave,,microwave.jpg,Microwave
+plush_elephant,,plush_elephant.jpg,Plush elephant
+teapot,,teapot.jpg,Teapot

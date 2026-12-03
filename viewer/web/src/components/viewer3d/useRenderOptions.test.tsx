@@ -30,9 +30,9 @@ function RenderOptionsProbe(): JSX.Element {
   );
 }
 
-function renderOptionsFromSearch(search: string): string {
+function renderOptionsFromSearch(search: string, stored: string | null = null): string {
   vi.stubGlobal('localStorage', {
-    getItem: () => null,
+    getItem: () => stored,
     setItem: () => undefined,
   });
   vi.stubGlobal('window', { location: { search } });
@@ -45,8 +45,8 @@ afterEach(() => {
 
 describe('useRenderOptions query compatibility', () => {
   it.each([
-    ['?render=0000001', 'true:false:false'],
-    ['?render=00000011', 'true:false:false'],
+    ['?render=0000001', 'true:true:false'],
+    ['?render=00000011', 'true:true:false'],
     ['?render=000000111', 'true:true:false'],
   ])('defaults trailing fields missing from short query %s', (search, expected) => {
     expect(renderOptionsFromSearch(search)).toContain(expected);
@@ -54,5 +54,19 @@ describe('useRenderOptions query compatibility', () => {
 
   it('reads floating bodies from the new trailing bit', () => {
     expect(renderOptionsFromSearch('?render=0000001111')).toContain('true:true:true');
+  });
+
+  it('uses fancy graphics by default', () => {
+    expect(renderOptionsFromSearch('')).toContain('false:true:false');
+  });
+
+  it('keeps fancy graphics from settings saved before it became the default', () => {
+    const saved = JSON.stringify({ schemaVersion: 1, fancyGraphics: false, showJointOverlay: true });
+    expect(renderOptionsFromSearch('', saved)).toContain('true:true:false');
+  });
+
+  it('keeps a fast choice saved under the current schema', () => {
+    const saved = JSON.stringify({ schemaVersion: 2, fancyGraphics: false });
+    expect(renderOptionsFromSearch('', saved)).toContain('false:false:false');
   });
 });

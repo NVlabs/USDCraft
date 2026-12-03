@@ -22,11 +22,16 @@ import type {
   AuthorTimeline,
   AxialGeometry,
   DeleteRecordResult,
+  InteractionAnnotationsResponse,
+  PhysicsSummary,
   ReconstructionRecordDetail,
   ReconstructionRecordSummary,
   RecordInputImage,
   RecordSummary,
   RecordTextFile,
+  SimulationDetail,
+  SimulationList,
+  SimulationRun,
   ViewerBootstrap,
   ViewerStatus,
 } from "@/lib/types";
@@ -147,6 +152,27 @@ export function deleteReconstructionRecord(recordId: string): Promise<DeleteReco
   );
 }
 
+export function fetchInteractionAnnotations(
+  recordId: string,
+  product: "generation" | "reconstruction",
+  signal?: AbortSignal,
+): Promise<InteractionAnnotationsResponse> {
+  const base = product === "reconstruction" ? "/api/reconstruction-records" : "/api/records";
+  return fetchJson<InteractionAnnotationsResponse>(
+    `${base}/${encodeURIComponent(recordId)}/interactions`,
+    { signal },
+  );
+}
+
+export function fetchPhysicsSummary(
+  recordId: string,
+  product: "generation" | "reconstruction",
+  signal?: AbortSignal,
+): Promise<PhysicsSummary> {
+  const base = product === "reconstruction" ? "/api/reconstruction-records" : "/api/records";
+  return fetchJson<PhysicsSummary>(`${base}/${encodeURIComponent(recordId)}/physics`, { signal });
+}
+
 export function fetchRecordInputImage(
   recordId: string,
   signal?: AbortSignal,
@@ -207,4 +233,70 @@ export function fetchReconstructionRecordTextFile(
     `/api/reconstruction-records/${encodeURIComponent(recordId)}/text/${filePath}${query}`,
     { signal: options.signal },
   );
+}
+
+export type RecordProduct = "generation" | "reconstruction";
+
+function simulationsBase(product: RecordProduct, recordId: string): string {
+  const base = product === "reconstruction" ? "/api/reconstruction-records" : "/api/records";
+  return `${base}/${encodeURIComponent(recordId)}/simulations`;
+}
+
+export function fetchSimulations(
+  product: RecordProduct,
+  recordId: string,
+  signal?: AbortSignal,
+): Promise<SimulationList> {
+  return fetchJson<SimulationList>(simulationsBase(product, recordId), { signal });
+}
+
+export function startSimulation(
+  product: RecordProduct,
+  recordId: string,
+  scenario: string,
+  target: string | null,
+): Promise<SimulationRun> {
+  return fetchJson<SimulationRun>(simulationsBase(product, recordId), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scenario, target }),
+  });
+}
+
+export function deleteSimulation(
+  product: RecordProduct,
+  recordId: string,
+  simId: string,
+): Promise<{ sim_id: string; cancelled: boolean; deleted: boolean }> {
+  return fetchJson(`${simulationsBase(product, recordId)}/${encodeURIComponent(simId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function fetchSimulation(
+  product: RecordProduct,
+  recordId: string,
+  simId: string,
+  signal?: AbortSignal,
+): Promise<SimulationDetail> {
+  return fetchJson<SimulationDetail>(
+    `${simulationsBase(product, recordId)}/${encodeURIComponent(simId)}`,
+    { signal },
+  );
+}
+
+export async function fetchPlaybackBin(
+  product: RecordProduct,
+  recordId: string,
+  simId: string,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer> {
+  const response = await fetch(
+    `${simulationsBase(product, recordId)}/${encodeURIComponent(simId)}/playback.bin`,
+    { signal },
+  );
+  if (!response.ok) {
+    throw new HttpError(response.status, `Playback download failed (${response.status})`);
+  }
+  return response.arrayBuffer();
 }

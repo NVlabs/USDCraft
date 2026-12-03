@@ -803,6 +803,15 @@ def compute_part_world_transforms(
     root = roots[0]
     world: Dict[str, Mat4] = {root: _identity4()}
     resolved_joint_positions = _resolve_joint_positions(model, joint_positions)
+    if getattr(model, "loop_joints", None):
+        from .loop_closure import close_loops
+
+        resolved_joint_positions = close_loops(
+            model,
+            joint_positions,
+            resolved_joint_positions,
+            lambda values: _resolve_joint_positions(model, values),
+        )
     visited: set[str] = set()
     queue: List[str] = [root]
 
@@ -1063,13 +1072,19 @@ def generate_pose_samples(
     if not isinstance(joints, list):
         raise ValidationError("model must have an .articulations list")
 
+    # A closed loop's other joints follow its driver when posed (``loop_closure``).
+    dependent: set[str] = set()
+    if getattr(model, "loop_joints", None):
+        from .loop_closure import loop_dependent_joints
+
+        dependent = loop_dependent_joints(model)
     joint_names: list[str] = []
     per_joint: list[list[object]] = []
     for j in joints:
         name = getattr(j, "name", None)
         if not isinstance(name, str):
             continue
-        if getattr(j, "mimic", None) is not None:
+        if getattr(j, "mimic", None) is not None or name in dependent:
             continue
         joint_names.append(name)
         per_joint.append(_joint_sample_values(j))
@@ -1091,7 +1106,10 @@ def generate_pose_samples(
         if key in seen:
             return
         seen.add(key)
-        poses.append({joint_names[i]: values[i] for i in range(len(joint_names))})
+        pose = {joint_names[i]: values[i] for i in range(len(joint_names))}
+        if dependent and not _loops_close(model, pose):
+            return  # a driver value the linkage cannot reach
+        poses.append(pose)
 
     if total <= max_samples:
         for combo in itertools.product(*per_joint):
@@ -1115,6 +1133,68 @@ def generate_pose_samples(
         sample = [rng.choice(vals) for vals in per_joint]
         add_pose(sample)
     return poses
+
+
+def _loops_close(model: object, pose: Mapping[str, object]) -> bool:
+    from .loop_closure import LOOP_CLOSURE_TOL, close_loops, loop_gaps
+
+    def resolve(values: Mapping[str, object]) -> Dict[str, Any]:
+        return _resolve_joint_positions(model, values)
+
+    closed = close_loops(model, pose, resolve(pose), resolve)
+    return max(loop_gaps(model, closed).values(), default=0.0) <= LOOP_CLOSURE_TOL
+
+
+def _aabb_overlap_candidates(
+    names: Sequence[str],
+    link_elem_bounds: Mapping[str, Sequence[tuple[Any, ...]]],
+    *,
+    overlap_tol: float,
+    allowed: set[tuple[str, str]],
+) -> List[tuple[str, str, int, int]]:
+    """The (link a, link b, element of a, element of b) pairs, a before b in ``names``, whose
+    element AABBs overlap by more than ``overlap_tol`` on every axis, in the order of the
+    nested pair loop they replace. Each element tuple starts with its AABB.
+
+    The depths are the same float64 subtractions ``_aabb_intersection_depth`` makes, so the
+    pairs are exactly the ones that loop would pass on; testing them in blocks of rows keeps
+    a 2,000-part model at a few MB instead of millions of Python tuple comparisons."""
+
+    import numpy as np
+
+    owners: list[int] = []
+    elements: list[int] = []
+    lows: list[Any] = []
+    highs: list[Any] = []
+    for owner, name in enumerate(names):
+        for index, entry in enumerate(link_elem_bounds[name]):
+            owners.append(owner)
+            elements.append(index)
+            lows.append(entry[0][0])
+            highs.append(entry[0][1])
+    if not owners:
+        return []
+    owner_ids = np.asarray(owners, dtype=np.int64)
+    low = np.asarray(lows, dtype=np.float64).reshape(-1, 3)
+    high = np.asarray(highs, dtype=np.float64).reshape(-1, 3)
+    found: list[tuple[int, int]] = []
+    block = 256
+    for start in range(0, len(owner_ids), block):
+        rows = slice(start, start + block)
+        depth = np.minimum(high[rows, None, :], high[None, :, :]) - np.maximum(
+            low[rows, None, :], low[None, :, :]
+        )
+        hit = np.all(depth > overlap_tol, axis=2) & (owner_ids[rows, None] < owner_ids[None, :])
+        for p, q in zip(*np.nonzero(hit)):
+            found.append((start + int(p), int(q)))
+    found.sort(key=lambda pq: (owners[pq[0]], owners[pq[1]], pq[0], pq[1]))
+    pairs: list[tuple[str, str, int, int]] = []
+    for p, q in found:
+        a, b = names[owners[p]], names[owners[q]]
+        if (a, b) in allowed:
+            continue
+        pairs.append((a, b, elements[p], elements[q]))
+    return pairs
 
 
 def _find_collision_overlaps_fcl_for_poses(
@@ -1169,48 +1249,41 @@ def _find_collision_overlaps_fcl_for_poses(
                 link_elem_bounds[name] = bounds
 
         names = sorted(link_elem_bounds.keys())
-        for i in range(len(names)):
-            for j in range(i + 1, len(names)):
-                a = names[i]
-                b = names[j]
-                if (a, b) in allowed:
-                    continue
-                for ia, (aabb_a, obj_a, item_a) in enumerate(link_elem_bounds[a]):
-                    for ib, (aabb_b, obj_b, item_b) in enumerate(link_elem_bounds[b]):
-                        depth = _aabb_intersection_depth(aabb_a, aabb_b)
-                        volume = _aabb_intersection_volume(aabb_a, aabb_b)
-                        if not (
-                            depth[0] > overlap_tol
-                            and depth[1] > overlap_tol
-                            and depth[2] > overlap_tol
-                        ):
-                            continue
-                        if volume <= overlap_volume_tol:
-                            continue
-                        result = fcl.CollisionResult()
-                        collided = fcl.collide(obj_a, obj_b, collision_request, result)
-                        if int(collided) <= 0:
-                            continue
-                        overlaps.append(
-                            GeometryOverlap(
-                                pose_index=pose_index,
-                                pose=dict(pose),
-                                link_a=a,
-                                link_b=b,
-                                elem_a=ia,
-                                elem_b=ib,
-                                overlap_depth=depth,
-                                overlap_volume=volume,
-                                aabb_a=aabb_a,
-                                aabb_b=aabb_b,
-                                elem_a_name=item_a.name,
-                                elem_b_name=item_b.name,
-                                elem_a_origin=item_a.origin,
-                                elem_b_origin=item_b.origin,
-                                elem_a_geometry=item_a.geometry_name,
-                                elem_b_geometry=item_b.geometry_name,
-                            )
-                        )
+        for a, b, ia, ib in _aabb_overlap_candidates(
+            names, link_elem_bounds, overlap_tol=overlap_tol, allowed=allowed
+        ):
+            aabb_a, obj_a, item_a = link_elem_bounds[a][ia]
+            aabb_b, obj_b, item_b = link_elem_bounds[b][ib]
+            depth = _aabb_intersection_depth(aabb_a, aabb_b)
+            volume = _aabb_intersection_volume(aabb_a, aabb_b)
+            if not (depth[0] > overlap_tol and depth[1] > overlap_tol and depth[2] > overlap_tol):
+                continue
+            if volume <= overlap_volume_tol:
+                continue
+            result = fcl.CollisionResult()
+            collided = fcl.collide(obj_a, obj_b, collision_request, result)
+            if int(collided) <= 0:
+                continue
+            overlaps.append(
+                GeometryOverlap(
+                    pose_index=pose_index,
+                    pose=dict(pose),
+                    link_a=a,
+                    link_b=b,
+                    elem_a=ia,
+                    elem_b=ib,
+                    overlap_depth=depth,
+                    overlap_volume=volume,
+                    aabb_a=aabb_a,
+                    aabb_b=aabb_b,
+                    elem_a_name=item_a.name,
+                    elem_b_name=item_b.name,
+                    elem_a_origin=item_a.origin,
+                    elem_b_origin=item_b.origin,
+                    elem_a_geometry=item_a.geometry_name,
+                    elem_b_geometry=item_b.geometry_name,
+                )
+            )
     return overlaps
 
 
@@ -1301,7 +1374,7 @@ def _unsupported_component_findings(
     *,
     root_parts: Sequence[str],
     support_pairs: Iterable[Tuple[str, str]],
-    pair_min_distances: Dict[Tuple[str, str], float],
+    pair_min_distances: Any,
     pose_index: int,
     pose: Dict[str, object],
     contact_tol: float,
@@ -1372,6 +1445,89 @@ def _unsupported_component_findings(
     return findings
 
 
+# FCL distances are trusted to this much below the AABB gap that bounds them from below.
+_SUPPORT_AABB_GAP_MARGIN = 1e-4
+
+
+def _aabb_gap(a: AABB, b: AABB) -> float:
+    """Largest per-axis gap between two AABBs, a lower bound on the distance between their
+    contents (0 when they touch or overlap)."""
+
+    (amin_x, amin_y, amin_z), (amax_x, amax_y, amax_z) = a
+    (bmin_x, bmin_y, bmin_z), (bmax_x, bmax_y, bmax_z) = b
+    return max(
+        0.0,
+        bmin_x - amax_x,
+        amin_x - bmax_x,
+        bmin_y - amax_y,
+        amin_y - bmax_y,
+        bmin_z - amax_z,
+        amin_z - bmax_z,
+    )
+
+
+def _support_pair_query(
+    fcl: Any,
+    elems_a: Sequence[tuple[AABB, object]],
+    elems_b: Sequence[tuple[AABB, object]],
+    *,
+    contact_tol: float,
+    collision_request: Any,
+    gate: Optional[float],
+) -> tuple[bool, Optional[float], bool]:
+    """Whether two parts touch (collide or lie within contact_tol), the minimum element
+    distance seen until that was decided, and whether element pairs further apart than
+    ``gate`` were skipped (``gate=None`` queries every pair)."""
+
+    pair_supported = False
+    pair_min_distance: Optional[float] = None
+    skipped = False
+    for aabb_a, obj_a in elems_a:
+        for aabb_b, obj_b in elems_b:
+            if gate is not None and _aabb_gap(aabb_a, aabb_b) > gate:
+                skipped = True
+                continue
+            result = fcl.CollisionResult()
+            collided = fcl.collide(obj_a, obj_b, collision_request, result)
+            if int(collided) > 0:
+                pair_supported = True
+                pair_min_distance = 0.0
+                break
+
+            dist_request = fcl.DistanceRequest()
+            dist_result = fcl.DistanceResult()
+            dist = float(fcl.distance(obj_a, obj_b, dist_request, dist_result))
+            if pair_min_distance is None or dist < pair_min_distance:
+                pair_min_distance = dist
+            if dist <= contact_tol:
+                pair_supported = True
+                pair_min_distance = dist
+                break
+        if pair_supported:
+            break
+    return pair_supported, pair_min_distance, skipped
+
+
+class _LazyPairDistances:
+    """``pair_min_distances`` whose missing pairs of known parts are measured on first use."""
+
+    def __init__(self, known: Dict[Tuple[str, str], float], measure: Any, *, names: Any) -> None:
+        self._known = known
+        self._measure = measure
+        self._names = names
+
+    def get(self, key: Tuple[str, str]) -> Optional[float]:
+        if key not in self._known:
+            a, b = key
+            if a not in self._names or b not in self._names:
+                return None
+            distance = self._measure(a, b)
+            if distance is None:
+                return None
+            self._known[key] = float(distance)
+        return self._known[key]
+
+
 def _find_unsupported_parts_physical(
     model: object,
     *,
@@ -1436,37 +1592,28 @@ def _find_unsupported_parts_physical(
         support_pairs: set[tuple[str, str]] = set()
         pair_min_distances: dict[tuple[str, str], float] = {}
 
+        # Element pairs whose AABBs are further apart than contact_tol (plus a margin for FCL's
+        # distance error) can neither collide nor come within contact_tol, so the support
+        # graph skips their FCL queries; a pair left unsupported after a skip gets its full
+        # minimum distance only if a finding reports it.
+        gate = float(contact_tol) + _SUPPORT_AABB_GAP_MARGIN
         for i in range(len(names)):
             for j in range(i + 1, len(names)):
                 a = names[i]
                 b = names[j]
-                pair_supported = False
-                pair_min_distance: Optional[float] = None
-                for aabb_a, obj_a in link_elem_bounds[a]:
-                    for aabb_b, obj_b in link_elem_bounds[b]:
-                        result = fcl.CollisionResult()
-                        collided = fcl.collide(obj_a, obj_b, collision_request, result)
-                        if int(collided) > 0:
-                            pair_supported = True
-                            pair_min_distance = 0.0
-                            break
-
-                        dist_request = fcl.DistanceRequest()
-                        dist_result = fcl.DistanceResult()
-                        dist = float(fcl.distance(obj_a, obj_b, dist_request, dist_result))
-                        if pair_min_distance is None or dist < pair_min_distance:
-                            pair_min_distance = dist
-                        if dist <= contact_tol:
-                            pair_supported = True
-                            pair_min_distance = dist
-                            break
-                    if pair_supported:
-                        break
+                pair_supported, pair_min_distance, skipped = _support_pair_query(
+                    fcl,
+                    link_elem_bounds[a],
+                    link_elem_bounds[b],
+                    contact_tol=contact_tol,
+                    collision_request=collision_request,
+                    gate=gate,
+                )
 
                 if pair_supported:
                     support_pairs.add((a, b))
 
-                if pair_min_distance is not None:
+                if pair_min_distance is not None and (pair_supported or not skipped):
                     pair_min_distances[_pair_key(a, b)] = float(pair_min_distance)
 
         findings.extend(
@@ -1474,7 +1621,18 @@ def _find_unsupported_parts_physical(
                 names,
                 root_parts=root_parts,
                 support_pairs=support_pairs,
-                pair_min_distances=pair_min_distances,
+                pair_min_distances=_LazyPairDistances(
+                    pair_min_distances,
+                    lambda a, b: _support_pair_query(
+                        fcl,
+                        link_elem_bounds[a],
+                        link_elem_bounds[b],
+                        contact_tol=contact_tol,
+                        collision_request=collision_request,
+                        gate=None,
+                    )[1],
+                    names=link_elem_bounds,
+                ),
                 pose_index=pose_index,
                 pose=pose,
                 contact_tol=float(contact_tol),

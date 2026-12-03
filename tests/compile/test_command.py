@@ -63,8 +63,10 @@ from usdcraft.compile.physics_checks import (
     GENERATION_INTERACTIVE_JOINT_PHYSICS_CHECK,
     GENERATION_MOVABLE_BODY_PHYSICS_CHECK,
     GENERATION_PHYSX_ARMATURE_STABILITY_CHECK,
+    GENERATION_ROD_ARMATURE_CHECK,
     _check_generation_gravity_hold_coverage,
     _check_generation_physx_armature_stability,
+    _check_generation_rod_armature,
     _gravity_hold_estimate,
 )
 
@@ -343,6 +345,44 @@ def _physx_armature_report(model: ArticulatedObject) -> object:
     return ctx.report()
 
 
+def test_rod_armature_check_fails_a_rod_too_limp_for_its_mass() -> None:
+    from sdk import RodEnd, RodProperties, add_rod
+
+    def rope(modulus: float) -> ArticulatedObject:
+        model = ArticulatedObject("rope", base_mode=BaseMode.FLOATING)
+        for name in ("handle_a", "handle_b"):
+            model.part(name, inertial=_source_inertial(mass=0.024, diagonal=(1e-5, 1e-5, 1e-5)))
+        add_rod(
+            model,
+            "rope",
+            centerline=[(0, 0, 0), (0, 0, 1.35), (0, 0, 2.7)],
+            props=RodProperties(
+                radius=0.0006,
+                linear_density=0.018,
+                bending_stiffness=modulus * 3.141592653589793 * 0.0006**4 / 4,
+                provenance="assumed",
+            ),
+            start=RodEnd("handle_a"),
+            end=RodEnd("handle_b"),
+        )
+        return model
+
+    for modulus, passes in ((1e6, False), (1e9, True)):
+        model = rope(modulus)
+        ctx = SdkTestContext(model)
+        _check_generation_rod_armature(ctx, model)
+        report = ctx.report()
+        assert GENERATION_ROD_ARMATURE_CHECK in report.checks
+        assert report.passed is passes
+        assert ("too limp" in str(report.failures)) is not passes
+    # A model without rods does not record the check.
+    model = ArticulatedObject("block", base_mode=BaseMode.FLOATING)
+    model.part("block", inertial=_source_inertial(mass=1.0, diagonal=(1e-3, 1e-3, 1e-3)))
+    ctx = SdkTestContext(model)
+    _check_generation_rod_armature(ctx, model)
+    assert GENERATION_ROD_ARMATURE_CHECK not in ctx.report().checks
+
+
 def _contact_supported_shelf(*, gap: float = 0.0) -> ArticulatedObject:
     model = ArticulatedObject("contact_supported_shelf", base_mode=BaseMode.FIXED)
     model.physics_material(
@@ -477,29 +517,29 @@ def test_compile_model_runs_strict_urdf_usd_with_render_diagnostics(tmp_path: Pa
     assert GENERATION_GRAVITY_HOLD_NEWTON_IMPEDANCE_CHECK not in report["checks_run"]
     assert GENERATION_PHYSX_ARMATURE_STABILITY_CHECK not in report["checks_run"]
     assert "generation_render_diagnostics" in report["checks_run"]
+    assert "usd_validation" not in report
 
 
-def test_check_model_runs_authored_tests_as_noncanonical_diagnostics(tmp_path: Path) -> None:
-    model = tmp_path / "model.py"
-    model.write_text(MINIMAL_MODEL, encoding="utf-8")
-
-    result = check_model(model)
-
-    assert result.model_path == model.resolve()
-    assert result.signal_bundle.status == "success"
-    assert not (tmp_path / "compile_report.json").exists()
-    assert not (tmp_path / "build").exists()
-
-
-def test_check_cli_exposes_stable_authoring_only_command(
+def test_check_cli_runs_authored_tests_as_noncanonical_authoring_only_diagnostics(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     model = tmp_path / "model.py"
     model.write_text(MINIMAL_MODEL, encoding="utf-8")
+    results = []
+
+    def recording_check_model(path):  # type: ignore[no-untyped-def]
+        results.append(check_model(path))
+        return results[-1]
+
+    monkeypatch.setattr("usdcraft.compile.check_model", recording_check_model)
 
     assert usdcraft_cli.main(["check", str(model)]) == 0
 
+    (result,) = results
+    assert result.model_path == model.resolve()
+    assert result.signal_bundle.status == "success"
     lines = capsys.readouterr().out.splitlines()
     assert lines[:3] == [
         "status=success",
@@ -507,6 +547,7 @@ def test_check_cli_exposes_stable_authoring_only_command(
         f"model={model.resolve()}",
     ]
     assert not (tmp_path / "compile_report.json").exists()
+    assert not (tmp_path / "build").exists()
 
 
 @pytest.mark.slow
@@ -550,6 +591,7 @@ def test_generation_host_requires_effective_floating_root(tmp_path: Path) -> Non
     assert GENERATION_ROOT_FLOATING_CHECK not in direct_report["checks_run"]
 
 
+@pytest.mark.usefixtures("in_process_compile")
 def test_generation_host_records_floating_root_check(tmp_path: Path) -> None:
     model = tmp_path / "model.py"
     model.write_text(MINIMAL_MODEL, encoding="utf-8")
@@ -565,6 +607,7 @@ def test_generation_host_records_floating_root_check(tmp_path: Path) -> None:
     assert GENERATION_ROOT_FLOATING_CHECK in report["checks_run"]
 
 
+@pytest.mark.usefixtures("in_process_compile")
 def test_compile_model_does_not_run_authored_semantic_tests(tmp_path: Path) -> None:
     model = tmp_path / "model.py"
     model.write_text(
@@ -583,6 +626,7 @@ def test_compile_model_does_not_run_authored_semantic_tests(tmp_path: Path) -> N
     assert "authored_tests" not in report["checks_run"]
 
 
+@pytest.mark.slow
 def test_compile_model_does_not_require_generation_physics_policy_fields(tmp_path: Path) -> None:
     model = tmp_path / "model.py"
     model.write_text(
@@ -603,6 +647,7 @@ def test_compile_model_does_not_require_generation_physics_policy_fields(tmp_pat
     assert GENERATION_INTERACTIVE_JOINT_PHYSICS_CHECK not in report["checks_run"]
 
 
+@pytest.mark.usefixtures("in_process_compile")
 def test_compile_model_keeps_render_failure_non_blocking(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -631,6 +676,7 @@ def test_compile_model_still_rejects_invalid_python(tmp_path: Path) -> None:
         compile_model(model, tmp_path / "build", render=False)
 
 
+@pytest.mark.usefixtures("in_process_compile")
 def test_compile_model_still_rejects_invalid_sdk_usage(tmp_path: Path) -> None:
     model = tmp_path / "model.py"
     model.write_text(MINIMAL_MODEL.replace("root.visual(", "root.visaul("), encoding="utf-8")
@@ -639,6 +685,7 @@ def test_compile_model_still_rejects_invalid_sdk_usage(tmp_path: Path) -> None:
         compile_model(model, tmp_path / "build", render=False)
 
 
+@pytest.mark.usefixtures("in_process_compile")
 def test_compile_model_still_rejects_unexportable_sdk_topology(tmp_path: Path) -> None:
     model = tmp_path / "model.py"
     model.write_text(
@@ -1058,7 +1105,7 @@ def test_physx_armature_diagnostic_keeps_rigid_fixed_edge_in_fixed_base_componen
     assert "component=['bracket', 'child', 'root']" in report.warnings[0]
 
 
-def test_physx_armature_diagnostic_does_not_bridge_through_nonrigid_fixed_edges() -> None:
+def test_physx_armature_diagnostic_bridges_through_welded_static_parts() -> None:
     model = ArticulatedObject("nonrigid_split", base_mode=BaseMode.FLOATING)
     root_a = model.part(
         "root_a",
@@ -1068,7 +1115,11 @@ def test_physx_armature_diagnostic_does_not_bridge_through_nonrigid_fixed_edges(
         "child_a",
         inertial=_source_inertial(mass=1.0, diagonal=(1e-4, 1e-4, 1e-4)),
     )
-    flexible = model.part("flexible", body_model=BodyModel.FLEXIBLE_1D)
+    flexible = model.part(
+        "flexible",
+        body_model=BodyModel.FLEXIBLE_1D,
+        inertial=_source_inertial(mass=0.1, diagonal=(1e-4, 1e-4, 1e-4)),
+    )
     root_b = model.part(
         "root_b",
         inertial=_source_inertial(mass=10.0, diagonal=(1.0, 1.0, 1.0)),
@@ -1084,8 +1135,12 @@ def test_physx_armature_diagnostic_does_not_bridge_through_nonrigid_fixed_edges(
 
     report = _physx_armature_report(model)
 
+    # The welded hose joins both sides into one articulation, so the light joint_a now sees the
+    # heavy far side.
     assert report.passed
-    assert not report.warnings
+    assert any(
+        "joint='joint_a'" in warning and "'root_b'" in warning for warning in report.warnings
+    )
 
 
 @pytest.mark.parametrize(
@@ -1628,6 +1683,7 @@ def test_compiler_baseline_accepts_freestanding_furniture_with_ground_allowances
     )
 
 
+@pytest.mark.slow
 def test_compile_model_does_not_block_on_sampled_mechanical_self_collision(
     tmp_path: Path,
 ) -> None:
@@ -1642,6 +1698,7 @@ def test_compile_model_does_not_block_on_sampled_mechanical_self_collision(
     assert "compiler_baseline_qc" not in report["checks_run"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("texture_name", ["paper.png", "textures/paper.png"])
 def test_compile_materializes_relative_texture_dependency(
     tmp_path: Path, texture_name: str
@@ -1721,3 +1778,32 @@ def test_compile_worker_always_uses_spawn() -> None:
 
     # The credential holder is never forked.
     assert get_mp_context().get_start_method() == "spawn"
+
+
+def test_gravity_hold_diagnostic_leaves_mimic_followers_to_their_leader() -> None:
+    from sdk import Mimic
+
+    model, leader = _gravity_hold_hinge_model(
+        name="lead_rib",
+        mass=0.01,
+        com=(0.0, 0.05, 0.0),
+        static_effort=1.0,
+        gravity_hold=True,
+        newton_joint_solver_tuning=_newton_pose_hold_tuning(),
+    )
+    rib_geometry = Box((0.02, 0.02, 0.02))
+    rib = model.part("rib", inertial=Inertial.from_geometry(rib_geometry, mass=0.01))
+    rib.visual(rib_geometry, origin=Origin(xyz=(0.0, 0.05, 0.0)))
+    model.articulation(
+        "rib_follows",
+        ArticulationType.REVOLUTE,
+        "base",
+        rib,
+        axis=(1.0, 0.0, 0.0),
+        motion_limits=MotionLimits(effort=100.0, velocity=2.0, lower=-0.4, upper=0.4),
+        motion_properties=MotionProperties(damping=0.0, friction=0.1),
+        mimic=Mimic("lead_rib", multiplier=2.0),
+    )
+    # A follower cannot be posed on its own; it used to raise here.
+    report = _gravity_hold_report(model)
+    assert "rib_follows" not in "\n".join((*report.warnings, *(f.details for f in report.failures)))

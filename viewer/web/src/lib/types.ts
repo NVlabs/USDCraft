@@ -18,6 +18,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { PlaybackDocument } from "@/lib/simulation-playback";
+
 export type AgentHarness = "codex" | "provider";
 export type SourceFilter = AgentHarness | null;
 
@@ -81,8 +83,16 @@ export type AxialDiagnostic = {
 
 export type ProviderApiStyle = "responses" | "chat-completions";
 
+/** The Author's declared simulation fidelity (`model.meta`), from the record metadata. */
+export type SimulationFidelity = {
+  fidelity: string;
+  limitations: string[];
+};
+
 export type ReconstructionRecordSummary = {
   record_id: string;
+  // Absent or null when the model declares no simulation fidelity.
+  simulation_fidelity?: SimulationFidelity | null;
   pipeline: "reconstruction";
   status: "reconstruction_ready" | null;
   input_kind: "mesh_image" | "mesh_image_text" | null;
@@ -178,8 +188,7 @@ export type MaterializationStatus =
   | "contract_invalid";
 
 // The Viewer record list may defer the full canonical contract check for a row; this marks that
-// placeholder. It is never a canonical classification and never means "available" — see
-// `viewer/README.md` ("Lazy canonical validation").
+// placeholder. It is never a canonical classification and never means "available".
 export type ListMaterializationStatus = MaterializationStatus | "not_validated";
 
 export type MaterializationIssue = {
@@ -189,6 +198,8 @@ export type MaterializationIssue = {
 
 export type RecordSummary = {
   record_id: string;
+  // Absent or null when the model declares no simulation fidelity.
+  simulation_fidelity?: SimulationFidelity | null;
   pipeline: "generation";
   status: "generation_ready" | null;
   input_kind: InputKind | null;
@@ -248,6 +259,68 @@ export type ViewerStatus = {
   repo_root: string | null;
   /** True when the server runs with `--read-only`: rating and deletion are refused and hidden. */
   read_only: boolean;
+  /** Whether this Viewer can start simulations; stored ones play back either way. */
+  simulation?: SimulationStatus;
+};
+
+export type SimulationStatus = {
+  enabled: boolean;
+  reason: string | null;
+  engine_versions: Record<string, string>;
+  gpu: string | null;
+};
+
+export type SimulationState =
+  | "queued"
+  | "starting_engine"
+  | "simulating"
+  | "converting"
+  | "done"
+  | "failed"
+  | "cancelled";
+
+export type SimulationRun = {
+  sim_id: string;
+  record_id: string;
+  pipeline: "generation" | "reconstruction";
+  scenario: string;
+  title?: string;
+  target: string | null;
+  state: SimulationState;
+  created_at: string;
+  started_at?: string;
+  finished_at?: string;
+  materialization_sha256: string | null;
+  engine_versions?: Record<string, string>;
+  gpu?: string | null;
+  timings: Record<string, number>;
+  log_tail: string[];
+  error: string | null;
+  run_status?: string | null;
+  run_failure?: unknown;
+  grip_target?: string | null;
+  playback: { json: string; bin: string; playback_bytes?: number } | null;
+  stale: boolean;
+  playback_available: boolean;
+  /** "eval" for a playback that `usdcraft eval` wrote (read-only here); absent for the Viewer's own. */
+  source?: "eval";
+  /** The eval's verdict of an eval run: the problem or flag, both null when it passed. */
+  verdict?: { problem: string | null; flag: string | null };
+};
+
+export type SimulationScenario = { id: string; title: string; description: string };
+
+export type SimulationList = {
+  record_id: string;
+  materialization_sha256: string | null;
+  runs: SimulationRun[];
+  active: SimulationRun[];
+  queue: string[];
+  scenarios: SimulationScenario[];
+};
+
+export type SimulationDetail = SimulationRun & {
+  playback_document?: PlaybackDocument | null;
 };
 
 export type ViewerBootstrap = {
@@ -266,7 +339,199 @@ export type RecordTextFile = {
 };
 
 export type InspectorTab = "inspect" | "render" | "code" | "metadata";
-export type ReconstructionInspectorTab = InspectorTab | "inputs" | "diagnostics";
+export type ReconstructionInspectorTab =
+  | InspectorTab
+  | "inputs"
+  | "diagnostics"
+  | "interactions"
+  | "simulation";
+
+export type Vec3 = [number, number, number];
+
+/** Kinds written by the current format; files from earlier versions may also name others. */
+export type InteractionKind =
+  | "receive"
+  | "support"
+  | "insert"
+  | "hang"
+  | "pour"
+  | "pull"
+  | "push"
+  | "rotate"
+  | "turn"
+  | "toggle"
+  | "press";
+
+/**
+ * A feature's region in the plane across the approach: a disk or a rectangle. The current format
+ * gives no in-plane orientation, so a rectangle may be drawn at any rotation about the approach.
+ */
+export type InteractionExtent = { radius_m: number } | { size_m: [number, number] };
+
+/** Where an operation acts, in the frame of its `body`: the point and the approach direction. */
+export type InteractionPose = {
+  position_m: Vec3;
+  approach_axis: Vec3;
+};
+
+/** The joint an operation drives, its axis in the interaction's body frame and its end values. */
+export type InteractionJoint = {
+  name: string;
+  type: string;
+  axis_in_body?: Vec3;
+  origin_in_body_m?: Vec3;
+  limits?: [number | null, number | null];
+  start: number | null;
+  target: number | null;
+};
+
+/** One declared operation on a rigid body, in the frame of `body`. */
+export type InteractionRecord = {
+  name: string;
+  kind: InteractionKind;
+  part: string | null;
+  body: string | null;
+  pose: InteractionPose;
+  extent?: InteractionExtent;
+  joint?: InteractionJoint;
+  issues?: string[];
+};
+
+/**
+ * What a feature lies on: a rigid body, the segment bodies of a cable (its box in the frame of
+ * `aabb_body`), or vertices of the render mesh of a dynamic surface or volume.
+ */
+export type InteractionTarget =
+  | { type: "rigid"; body: string }
+  | { type: "cable"; bodies?: string[]; aabb_body?: string; body?: string }
+  | { type: "surface" | "volume"; prim_path: string; vertices: number[] };
+
+/** A functional piece of one body's geometry: whole prims or a face subset of each mesh. */
+export type InteractionFeature = {
+  name: string;
+  function: string;
+  description: string;
+  body: string | null;
+  target?: InteractionTarget | null;
+  prims: Array<{ role: "visual" | "collision"; path: string; subset: string | null }>;
+  face_count: number;
+  aabb_in_body_m: [Vec3, Vec3] | null;
+  serves?: string[];
+  issues?: string[];
+};
+
+export type InteractionAnnotationLink = {
+  body: string;
+  center_of_mass_in_body_m?: Vec3 | null;
+  lifted_center_of_mass_in_body_m?: Vec3 | null;
+  /** Written by format versions 1 to 5 only: the authored part name, which is the URDF link. */
+  part_name?: string | null;
+};
+
+export type InteractionAnnotationFlexible = {
+  name: string;
+  type: "cable" | "surface" | "volume";
+  representation: string;
+  prim_path: string;
+  mass_kg: number | null;
+  segments?: number;
+  joints?: number;
+  length_m?: number;
+};
+
+/**
+ * One record's training annotations. The Viewer reads every format version from 1 to the current
+ * one and shows only the fields they share with the current version; anything else is ignored.
+ */
+export type InteractionAnnotationDocument = {
+  schema: string;
+  schema_version: number;
+  source?: { record_id?: string | null; usd_file?: string; usd_sha256?: string };
+  asset?: { links?: InteractionAnnotationLink[]; flexibles?: InteractionAnnotationFlexible[] };
+  interactions: InteractionRecord[];
+  features?: InteractionFeature[];
+  /** Rotational symmetry about the root +Z axis; null when undeclared. */
+  symmetry?: { order: number | "continuous" } | null;
+  signal_device?: unknown;
+  warnings?: string[];
+};
+
+export type InteractionAnnotationsResponse = {
+  available: boolean;
+  command: string;
+  stale: boolean;
+  issue: string | null;
+  annotations: InteractionAnnotationDocument | null;
+};
+
+/** One declared soft part; quantities in SI units, null when the asset does not declare them. */
+export type PhysicsSoftPart = {
+  name: string;
+  kind: "rod" | "surface" | "volume" | "inflated";
+  representation: string | null;
+  prim: string | null;
+  provenance: string | null;
+  thickness_m: number | null;
+  area_density_kg_m2: number | null;
+  density_kg_m3: number | null;
+  youngs_modulus_pa: number | null;
+  poissons_ratio: number | null;
+  mass_kg: number | null;
+  inflation_fill: string | null;
+  gauge_pressure_pa: number | null;
+  radius_m: number | null;
+  length_m: number | null;
+  segment_count: number | null;
+  linear_density_kg_m: number | null;
+  bending_stiffness_n_m2: number | null;
+  closed: boolean | null;
+  start_part: string | null;
+  end_part: string | null;
+};
+
+/** A declared liquid; `positions` is a flat x, y, z list of rest particles in the asset frame. */
+export type PhysicsLiquid = {
+  name: string;
+  liquid: string | null;
+  container: string | null;
+  container_prim: string | null;
+  fill: number | null;
+  volume_m3: number | null;
+  mass_kg: number | null;
+  particle_count: number;
+  particle_spacing_m: number | null;
+  render_spacing_m: number | null;
+  surface_height_m: number | null;
+  cavity_bottom_m: number | null;
+  cavity_top_m: number | null;
+  color: [number, number, number] | null;
+  opacity: number | null;
+  ior: number | null;
+  roughness: number | null;
+  positions: number[];
+  downsampled: boolean;
+  issue: string | null;
+};
+
+export type PhysicsMount = { part: string; part_prim: string | null; reason: string | null };
+
+export type PhysicsAttachment = {
+  name: string;
+  part_a: string;
+  part_b: string;
+  prim_a: string | null;
+  prim_b: string | null;
+};
+
+export type PhysicsSummary = {
+  available: boolean;
+  issue: string | null;
+  backend: string | null;
+  soft_parts: PhysicsSoftPart[];
+  liquids: PhysicsLiquid[];
+  mounts: PhysicsMount[];
+  attachments: PhysicsAttachment[];
+};
 
 export type ViewerState = {
   bootstrap: ViewerBootstrap | null;

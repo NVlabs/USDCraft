@@ -25,7 +25,7 @@ import numpy as np
 import pytest
 import trimesh
 from PIL import Image
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, UsdUtils, Vt
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdSemantics, UsdShade, UsdUtils, Vt
 
 import sdk._core._usd_common as usd_common
 import sdk._core._usd_export as usd_export
@@ -36,7 +36,6 @@ from sdk import (
     BaseMode,
     Box,
     CollisionApproximation,
-    CollisionProperties,
     Cylinder,
     Inertia,
     Inertial,
@@ -59,6 +58,14 @@ from sdk import (
 from sdk._core._usd_export import export_object_to_usd
 from sdk._core.assets import AssetSession, activate_asset_session
 from sdk._core.mesh import BoxGeometry, mesh_from_geometry
+from sdk._core.spherical_armature import (
+    HINGE_CHAIN_ARMATURE_INERTIA_FACTOR,
+    MAX_HINGE_CHAIN_ARMATURE,
+    MAX_SPHERICAL_ARMATURE,
+    SPHERICAL_ARMATURE_INERTIA_FACTOR,
+    hinge_chain_child_inertias,
+    spherical_child_inertias,
+)
 
 
 def _physics_model() -> ArticulatedObject:
@@ -349,6 +356,169 @@ def test_usd_export_authors_prismatic_armature_on_linear_axis_only(tmp_path: Pat
     newton = Usd.Stage.Open(result.newton_usdc_path.as_posix())
     newton_joint = newton.GetPrimAtPath("/Asset/Joints/door_hinge")
     assert not newton_joint.GetAttribute("mjc:armature")
+    # The per-axis PhysX armature reaches Newton as its per-joint armature.
+    assert newton_joint.GetAttribute("newton:armature").Get() == pytest.approx(0.015)
+
+
+def test_usd_export_authors_armature_on_a_spherical_joint(tmp_path: Path) -> None:
+    model = _physics_model()
+    joint = model.articulations[0]
+    joint.articulation_type = ArticulationType.SPHERICAL
+    joint.cone_deg = 120.0
+    joint.motion_limits = None
+    joint.motion_properties = None
+    joint.physx_joint_resistance = None
+    joint.passive_spring = None
+    joint.drive = None
+    joint.physx_armature = 1e-6
+
+    result = export_object_to_usd(model, tmp_path)
+
+    physx = Usd.Stage.Open(result.usdc_path.as_posix())
+    physx_joint = physx.GetPrimAtPath("/Asset/Joints/door_hinge")
+    assert physx_joint.GetTypeName() == "PhysicsSphericalJoint"
+    assert "PhysxJointAPI" in usd_validate._authored_schema_tokens(physx_joint)
+    assert physx_joint.GetAttribute("physxJoint:armature").Get() == pytest.approx(1e-6)
+    # The Newton entry carries the same armature, which Newton's add_usd reads per joint.
+    newton = Usd.Stage.Open(result.newton_usdc_path.as_posix())
+    newton_joint = newton.GetPrimAtPath("/Asset/Joints/door_hinge")
+    assert newton_joint.GetAttribute("newton:armature").Get() == pytest.approx(1e-6)
+    assert result.metrics["newton_armature_joints"] == 1
+
+
+def _spherical_charm_model(*, armature: float | None = None) -> ArticulatedObject:
+    model = _physics_model()
+    joint = model.articulations[0]
+    joint.articulation_type = ArticulationType.SPHERICAL
+    joint.cone_deg = 120.0
+    joint.motion_limits = None
+    joint.motion_properties = None
+    joint.physx_joint_resistance = None
+    joint.passive_spring = None
+    joint.drive = None
+    joint.physx_armature = armature
+    return model
+
+
+@pytest.mark.parametrize("mass", [1e-4, 1.5])
+def test_spherical_armature_floor_follows_child_inertia_about_the_pivot(
+    tmp_path: Path, mass: float
+) -> None:
+    model = _spherical_charm_model()
+    door = model.get_part("door")
+    # Hang the door's centre of mass 0.2 m below the pivot so the parallel axis term counts.
+    door.inertial = Inertial.from_geometry(
+        Box((0.08, 0.5, 0.35)), mass=mass, origin=Origin(xyz=(0.0, 0.0, -0.2))
+    )
+    x, y, z = 0.08, 0.5, 0.35
+    largest = max(
+        mass / 12.0 * (y * y + z * z) + mass * 0.2**2,
+        mass / 12.0 * (x * x + z * z) + mass * 0.2**2,
+        mass / 12.0 * (x * x + y * y),
+    )
+    assert spherical_child_inertias(model) == {"door hinge": pytest.approx(largest)}
+
+    result = export_object_to_usd(model, tmp_path)
+
+    physx = Usd.Stage.Open(result.usdc_path.as_posix())
+    physx_joint = physx.GetPrimAtPath("/Asset/Joints/door_hinge")
+    # A 0.1 g charm gets the full floor; a 1.5 kg one stops at the cap.
+    expected = min(SPHERICAL_ARMATURE_INERTIA_FACTOR * largest, MAX_SPHERICAL_ARMATURE)
+    assert (expected < MAX_SPHERICAL_ARMATURE) == (mass < 1.0)
+    assert physx_joint.GetAttribute("physxJoint:armature").Get() == pytest.approx(
+        expected, rel=1e-6
+    )
+
+
+def test_explicit_spherical_armature_replaces_the_floor(tmp_path: Path) -> None:
+    result = export_object_to_usd(_spherical_charm_model(armature=0.0), tmp_path)
+
+    physx = Usd.Stage.Open(result.usdc_path.as_posix())
+    physx_joint = physx.GetPrimAtPath("/Asset/Joints/door_hinge")
+    assert physx_joint.GetAttribute("physxJoint:armature").Get() == 0.0
+
+
+def _slat_mat_model(*, slats: int = 5, mass: float = 0.0016) -> ArticulatedObject:
+    """A row of identical slats, 20 mm apart, each hinged to the one before about the x axis."""
+    model = ArticulatedObject("slat_mat", base_mode=BaseMode.FLOATING)
+    model.physics_material(
+        "bamboo", static_friction=0.6, dynamic_friction=0.5, restitution=0.0, density=700.0
+    )
+    geometry = Box((0.3, 0.018, 0.004))
+    previous = None
+    for index in range(slats):
+        slat = model.part(
+            f"slat {index}",
+            inertial=Inertial.from_geometry(geometry, mass=mass),
+            rigid_body=RigidBodyProperties(physics_material="bamboo"),
+        )
+        slat.visual(geometry, name="wood")
+        if previous is not None:
+            model.articulation(
+                f"hinge {index}",
+                ArticulationType.REVOLUTE,
+                previous,
+                slat,
+                origin=Origin(xyz=(0.0, 0.02, 0.0)),
+                axis=(1.0, 0.0, 0.0),
+                motion_limits=MotionLimits(lower=-1.0, upper=1.0, effort=0.1, velocity=5.0),
+                motion_properties=MotionProperties(damping=0.0005, friction=0.001),
+            )
+        previous = slat
+    return model
+
+
+@pytest.mark.parametrize("mass", [0.0016, 1.0])
+def test_hinge_chain_armature_floor_follows_the_carried_slats(tmp_path: Path, mass: float) -> None:
+    model = _slat_mat_model(mass=mass)
+    # Slat k (k >= 1) sits on "hinge k"; the hinge carries slats k..4 at 0, 20, ... mm.
+    own = mass / 12.0 * (0.018**2 + 0.004**2)
+    expected = {
+        f"hinge {k}": sum(own + mass * (0.02 * (i - k)) ** 2 for i in range(k, 5)) for k in (1, 2)
+    }
+    # Hinges 3 and 4 carry fewer than two further hinges and keep the zero default.
+    inertias = hinge_chain_child_inertias(model)
+    assert inertias == {name: pytest.approx(value) for name, value in expected.items()}
+
+    result = export_object_to_usd(model, tmp_path)
+
+    physx = Usd.Stage.Open(result.usdc_path.as_posix())
+    for k in (1, 2, 3, 4):
+        joint = physx.GetPrimAtPath(f"/Asset/Joints/hinge_{k}")
+        attribute = joint.GetAttribute("physxJoint:armature")
+        if k > 2:
+            assert not attribute
+            continue
+        floor = min(
+            HINGE_CHAIN_ARMATURE_INERTIA_FACTOR * expected[f"hinge {k}"], MAX_HINGE_CHAIN_ARMATURE
+        )
+        # 1.6 g slats get the full floor; 1 kg slats stop at the cap.
+        assert (floor < MAX_HINGE_CHAIN_ARMATURE) == (mass < 0.1)
+        assert attribute.Get() == pytest.approx(floor, rel=1e-6)
+
+
+def test_hinge_chain_floor_skips_driven_and_explicit_hinges_and_single_doors(
+    tmp_path: Path,
+) -> None:
+    model = _slat_mat_model()
+    model.get_articulation("hinge 1").physx_armature = 0.0
+    model.get_articulation("hinge 2").drive = JointDrive(
+        stiffness=0.1, damping=0.01, max_force=0.1, target_position=0.0
+    )
+    assert hinge_chain_child_inertias(model) == {
+        "hinge 1": pytest.approx(hinge_chain_child_inertias(_slat_mat_model())["hinge 1"])
+    }
+    # A door on a body carries no further hinge.
+    assert hinge_chain_child_inertias(_physics_model()) == {}
+
+    result = export_object_to_usd(model, tmp_path)
+
+    physx = Usd.Stage.Open(result.usdc_path.as_posix())
+    assert (
+        physx.GetPrimAtPath("/Asset/Joints/hinge_1").GetAttribute("physxJoint:armature").Get()
+        == 0.0
+    )
+    assert not physx.GetPrimAtPath("/Asset/Joints/hinge_2").GetAttribute("physxJoint:armature")
 
 
 def test_newton_keeps_motion_friction_as_fallback_for_load_proportional_physx_model(
@@ -428,20 +598,19 @@ def test_usd_export_authors_asset_structure_and_isolated_backend_entries(
     physx_root_spec = physx_layer.GetPrimAtPath(root_path)
     physx_root_schema_op = physx_root_spec.GetInfo("apiSchemas")
     assert "PhysxArticulationAPI" in physx_root_schema_op.prependedItems
-    assert not any(
-        str(property_spec.name).startswith("physxArticulation:")
-        for property_spec in physx_root_spec.properties
-    )
+    # Links of an articulation without rods never collide with each other.
+    assert {
+        str(spec.name): spec.default
+        for spec in physx_root_spec.properties
+        if str(spec.name).startswith("physxArticulation:")
+    } == {"physxArticulation:enabledSelfCollisions": False}
 
     physx = Usd.Stage.Open(result.usdc_path.as_posix())
     assert physx
     physx_root = physx.GetPrimAtPath(root_path)
     physx_joint = physx.GetPrimAtPath("/Asset/Joints/door_hinge")
     assert "PhysxArticulationAPI" in usd_validate._authored_schema_tokens(physx_root)
-    assert not any(
-        str(prop.GetName()).startswith("physxArticulation:")
-        for prop in physx_root.GetAuthoredProperties()
-    )
+    assert not physx_root.GetAttribute("physxArticulation:enabledSelfCollisions").Get()
     assert physx_joint.HasAPI(UsdPhysics.DriveAPI, UsdPhysics.Tokens.angular)
     assert "PhysxJointAPI" in usd_validate._authored_schema_tokens(physx_joint)
     assert physx_joint.GetAttribute("physxJoint:jointFriction").Get() == pytest.approx(0.12)
@@ -1041,7 +1210,8 @@ def test_usd_export_leaves_runtime_mass_frame_to_final_colliders(
     )
     if collider_kind == "cylinder":
         body.visual(proxy, origin=Origin(xyz=(0.0, 0.0, 0.11)), name="shape")
-        expected_schema = UsdGeom.Cylinder
+        # PhysX collides with a cylinder as a convex hull mesh.
+        expected_schema = UsdGeom.Mesh
         asset_root = None
     else:
         mesh = mesh_from_geometry(
@@ -1305,11 +1475,33 @@ def test_usd_export_recomputes_merged_mesh_normals_after_nonuniform_scale(
     )
 
 
-def test_mesh_collision_defaults_preserve_concave_geometry() -> None:
-    assert CollisionProperties().approximation == CollisionApproximation.CONVEX_DECOMPOSITION
-    assert (
-        RigidBodyProperties().collision_approximation == CollisionApproximation.CONVEX_DECOMPOSITION
+@pytest.mark.parametrize(
+    ("thickness", "expected"), [(0.002, "convexDecomposition"), (0.01, "convexHull")]
+)
+def test_usd_export_turns_a_hull_too_thin_to_cook_into_a_decomposition(
+    tmp_path: Path, thickness: float, expected: str
+) -> None:
+    # A 25 cm tortilla 2 mm thick with a convexHull collider fell through the table: PhysX cooks
+    # no GPU hull for so oblong a shape.
+    mesh_path = tmp_path / "assets" / "meshes" / "sheet.obj"
+    mesh = mesh_from_geometry(BoxGeometry((0.25, 0.25, thickness)), mesh_path)
+    model = ArticulatedObject("thin_sheet", assets=tmp_path)
+    body = model.part(
+        "sheet",
+        rigid_body=RigidBodyProperties(collision_approximation=CollisionApproximation.CONVEX_HULL),
     )
+    body.visual(mesh, name="sheet")
+    result = export_object_to_usd(model, tmp_path / "out", asset_root=tmp_path)
+    stage = Usd.Stage.Open(result.usdc_path.as_posix())
+    root = stage.GetPrimAtPath("/Asset/Links/sheet/Collisions/sheet")
+    colliders = [prim for prim in Usd.PrimRange(root) if prim.IsA(UsdGeom.Mesh)]
+    assert colliders
+    for collider in colliders:
+        authored = UsdPhysics.MeshCollisionAPI(collider).GetApproximationAttr().Get()
+        # A box-shaped decomposition is written further as PhysX's exact boundingCube.
+        assert (authored == "convexHull") == (expected == "convexHull")
+    thin = any("too thin for a convexHull" in w for w in result.warnings)
+    assert thin == (expected == "convexDecomposition")
 
 
 @pytest.mark.parametrize(
@@ -1451,9 +1643,8 @@ def test_usd_export_continuous_joint_uses_degree_based_physx_limits_and_gains(
     assert drive.GetStiffnessAttr().Get() == pytest.approx(0.0)
     assert drive.GetDampingAttr().Get() == pytest.approx(0.3 * math.pi / 180.0)
     assert drive.GetMaxForceAttr().Get() == pytest.approx(12.0)
-    assert joint.GetPrim().GetAttribute("physxJoint:maxJointVelocity").Get() == pytest.approx(
-        math.degrees(1.5)
-    )
+    # A hand-turned joint without a drive or spring keeps no PhysX velocity cap.
+    assert joint.GetPrim().GetAttribute("physxJoint:maxJointVelocity").Get() is None
     assert joint.GetPrim().GetAttribute("physxJoint:jointFriction").Get() == pytest.approx(0.08)
 
     assert result.newton_usdc_path is not None
@@ -1511,6 +1702,23 @@ def test_usd_export_packages_pbr_texture_networks(tmp_path: Path) -> None:
     assert shader.GetInput("diffuseColor").HasConnectedSource()
     assert shader.GetInput("roughness").HasConnectedSource()
     assert shader.GetInput("normal").HasConnectedSource()
+    texture_files = {
+        UsdShade.Shader(prim).GetInput("file").Get().path
+        for prim in stage.Traverse()
+        if UsdShade.Shader(prim).GetIdAttr().Get() == "UsdUVTexture"
+    }
+    # SimReady AA.001 requires dependency paths to start with ./ or ../
+    assert texture_files and all(path.startswith("./textures/") for path in texture_files)
+    # SimReady VM.TEX.003: colour readers keep their declared space, data readers left at auto
+    # are raw because auto decodes an 8-bit image as sRGB.
+    looks = "/Asset/Looks/textured_surface"
+    for node, space in (
+        ("BaseColorTexture", "sRGB"),
+        ("RoughnessTexture", "raw"),
+        ("NormalTexture", "raw"),
+    ):
+        reader = UsdShade.Shader.Get(stage, f"{looks}/{node}")
+        assert reader.GetInput("sourceColorSpace").Get() == space
     assert (tmp_path / "out" / "isaac" / "textures" / "surface.png").is_file()
     assert Usd.Stage.Open(result.usdz_path.as_posix())
 
@@ -1554,8 +1762,14 @@ def test_usd_export_opacity_gating_for_base_color_textures(tmp_path: Path) -> No
     assert not opaque_rgba_shader.GetInput("opacity").HasConnectedSource()
 
     cutout_shader = UsdShade.Shader.Get(stage, "/Asset/Looks/cutout/PreviewSurface")
-    # An RGBA base-color texture with real transparency keeps the alpha->opacity wiring.
-    assert cutout_shader.GetInput("opacity").HasConnectedSource()
+    # An RGBA base-color texture with real transparency keeps the alpha->opacity wiring, through
+    # a raw reader of the same file (SimReady VM.TEX.003: alpha is data).
+    (source,) = cutout_shader.GetInput("opacity").GetConnectedSources()[0]
+    alpha = UsdShade.Shader(source.source.GetPrim())
+    color = UsdShade.Shader.Get(stage, "/Asset/Looks/cutout/BaseColorTexture")
+    assert alpha.GetPath().name == "BaseColorAlphaTexture" and source.sourceName == "a"
+    assert alpha.GetInput("sourceColorSpace").Get() == "raw"
+    assert alpha.GetInput("file").Get().path == color.GetInput("file").Get().path
 
 
 @pytest.mark.parametrize(
@@ -1605,6 +1819,99 @@ def test_usd_export_preserves_imported_gltf_alpha_semantics(
         assert not threshold
     else:
         assert threshold.Get() == pytest.approx(expected_threshold)
+
+
+def test_usd_export_keeps_every_visual_mesh_valid_and_bound(tmp_path: Path) -> None:
+    model = ArticulatedObject("remote")
+    body = model.part("body")
+    body.visual(Box((0.04, 0.14, 0.02)), name="housing")
+    # An Author's slip: the same pin twice in the same place.
+    body.visual(Cylinder(radius=0.002, length=0.01), origin=Origin(xyz=(0, 0, 0.02)), name="pin")
+    body.visual(Cylinder(radius=0.002, length=0.01), origin=Origin(xyz=(0, 0, 0.02)), name="pin")
+    body.visual(Cylinder(radius=0.0003, length=0.0002), name="mic_port", collidable=False)
+
+    stage = Usd.Stage.Open(
+        export_object_to_usd(model, tmp_path / "out", asset_root=tmp_path).usdc_path.as_posix()
+    )
+
+    visuals = stage.GetPrimAtPath("/Asset/Links/body/Visuals")
+    # SimReady VG.008: no coincident duplicate meshes.
+    assert [child.GetName() for child in visuals.GetChildren()] == ["housing", "pin", "mic_port"]
+    for prim in Usd.PrimRange(visuals):
+        if prim.IsA(UsdGeom.Mesh):
+            mesh = UsdGeom.Mesh(prim)
+            counts = mesh.GetFaceVertexCountsAttr().Get()
+            indices = mesh.GetFaceVertexIndicesAttr().Get()
+            # SimReady VG.014: a sub-millimetre primitive keeps its faces.
+            assert (
+                counts
+                and UsdGeom.Mesh.ValidateTopology(indices, counts, len(mesh.GetPointsAttr().Get()))[
+                    0
+                ]
+            )
+            # SimReady VM.MAT.001: a visual without a material is bound to a default one.
+            assert UsdShade.MaterialBindingAPI(prim).GetDirectBinding().GetMaterial()
+
+
+def test_usd_export_turns_a_closed_mesh_wound_inward_outward(tmp_path: Path) -> None:
+    inward = trimesh.creation.box((0.02, 0.02, 0.02))
+    inward.invert()
+    inward.export(tmp_path / "inward.obj")
+    model = ArticulatedObject("hatchet")
+    body = model.part("body")
+    body.visual(Mesh((tmp_path / "inward.obj").as_posix()), name="head")
+
+    stage = Usd.Stage.Open(
+        export_object_to_usd(model, tmp_path / "out", asset_root=tmp_path).usdc_path.as_posix()
+    )
+
+    (prim,) = [
+        p
+        for p in Usd.PrimRange(stage.GetPrimAtPath("/Asset/Links/body/Visuals/head"))
+        if p.IsA(UsdGeom.Mesh)
+    ]
+    mesh = UsdGeom.Mesh(prim)
+    faces = np.asarray(mesh.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)
+    # Renderers cull back faces (SimReady culling_xz): the solid faces out.
+    assert trimesh.Trimesh(np.asarray(mesh.GetPointsAttr().Get()), faces).volume > 0.0
+
+
+def test_usd_export_labels_the_asset_its_parts_and_materials(tmp_path: Path) -> None:
+    import trimesh
+
+    mesh = trimesh.creation.box()
+    mesh.visual = trimesh.visual.TextureVisuals(
+        uv=np.zeros((len(mesh.vertices), 2), dtype=float),
+        material=trimesh.visual.material.PBRMaterial(baseColorFactor=(0.2, 0.4, 0.6, 1.0)),
+    )
+    mesh.export(tmp_path / "lid.glb")
+    model = ArticulatedObject("storage_box")
+    model.physics_material("hard_plastic_contact", static_friction=0.6, dynamic_friction=0.5)
+    shell = model.material("blue_plastic", rgba=(0.1, 0.2, 0.8, 1.0))
+    body = model.part("box_body")
+    body.visual(Box((0.2, 0.2, 0.1)), material=shell)
+    lid = model.part("lid", rigid_body=RigidBodyProperties(physics_material="hard_plastic_contact"))
+    lid.visual(Mesh((tmp_path / "lid.glb").as_posix()), collidable=False)
+    lid.visual(Box((0.2, 0.2, 0.02)), material=shell)
+    model.articulation("lid_mount", ArticulationType.FIXED, body, lid)
+
+    stage = Usd.Stage.Open(
+        export_object_to_usd(model, tmp_path / "out", asset_root=tmp_path).usdc_path.as_posix()
+    )
+
+    def labels(path: str, taxonomy: str) -> list[str]:
+        prim = stage.GetPrimAtPath(path)
+        assert prim.HasAPI(UsdSemantics.LabelsAPI, taxonomy)
+        return list(UsdSemantics.LabelsAPI(prim, taxonomy).GetLabelsAttr().Get())
+
+    # SimReady SL.001: every renderable mesh inherits the root's class label.
+    assert labels("/Asset", "class") == ["storage box"]
+    assert labels("/Asset/Links/box_body", "class") == ["box body"]
+    # SL.MAT.001: an Author material is labelled by its name, an exporter-named one by the
+    # physics material of the Part drawing with it, a physics material by its own name.
+    assert labels("/Asset/Looks/blue_plastic", "material") == ["blue plastic"]
+    assert labels("/Asset/Looks/EmbeddedMaterial_001", "material") == ["hard plastic"]
+    assert labels("/Asset/PhysicsMaterials/hard_plastic_contact", "material") == ["hard plastic"]
 
 
 def _local_pose_matrix(pos: object, quat: object) -> Gf.Matrix4d:
@@ -1657,7 +1964,7 @@ def test_usd_export_rotated_prismatic_joint_frames_are_consistent(tmp_path: Path
     assert drive.GetDampingAttr().Get() == pytest.approx(3.0)
     assert drive.GetMaxForceAttr().Get() == pytest.approx(10.0)
     namespace = "physxJointAxis:linear"
-    assert joint.GetPrim().GetAttribute(f"{namespace}:maxJointVelocity").Get() == pytest.approx(1.0)
+    assert joint.GetPrim().GetAttribute(f"{namespace}:maxJointVelocity").Get() is None
     assert joint.GetPrim().GetAttribute(f"{namespace}:staticFrictionEffort").Get() == pytest.approx(
         6.0
     )
@@ -1710,9 +2017,35 @@ def test_usd_export_packages_texture_canvas_decal(tmp_path: Path) -> None:
     packaged = Usd.Stage.Open(result.usdz_path.as_posix())
     texture = UsdShade.Shader.Get(packaged, "/Asset/Looks/EmbeddedMaterial_001/BaseColorTexture")
     packaged_asset = texture.GetInput("file").Get()
-    assert packaged_asset.path.startswith("0/")
+    assert packaged_asset.path.startswith("./textures/")
     with zipfile.ZipFile(result.usdz_path) as archive:
-        assert packaged_asset.path in archive.namelist()
+        assert packaged_asset.path.removeprefix("./") in archive.namelist()
+
+
+def test_usd_export_meets_boundable_extent_and_uv_texture_output_types(tmp_path: Path) -> None:
+    with activate_asset_session(AssetSession(tmp_path)):
+        model = ArticulatedObject("labeled")
+        body = model.part("body")
+        body.visual(Box((1.0, 0.5, 1.0)))
+        label = TextureCanvas(64, 64, background=(1.0, 1.0, 1.0, 1.0))
+        label.rect((0.1, 0.1, 0.8, 0.8), fill=(0.8, 0.05, 0.02, 1.0))
+        body.decal(label, width=0.4, height=0.4, origin=Origin(xyz=(0.0, -0.251, 0.0)))
+
+    result = export_object_to_usd(model, tmp_path / "out", asset_root=tmp_path)
+
+    stage = Usd.Stage.Open(result.usdc_path.as_posix())
+    meshes = [UsdGeom.Mesh(prim) for prim in stage.Traverse() if prim.IsA(UsdGeom.Mesh)]
+    assert meshes
+    for mesh in meshes:
+        points = np.array(mesh.GetPointsAttr().Get(), dtype=float)
+        extent = np.array(mesh.GetExtentAttr().Get(), dtype=float)
+        assert mesh.GetExtentAttr().HasAuthoredValue()
+        assert extent == pytest.approx(np.array([points.min(axis=0), points.max(axis=0)]))
+    texture = UsdShade.Shader.Get(stage, "/Asset/Looks/EmbeddedMaterial_001/BaseColorTexture")
+    assert texture.GetOutput("rgb").GetTypeName() == Sdf.ValueTypeNames.Float3
+    surface = UsdShade.Shader.Get(stage, "/Asset/Looks/EmbeddedMaterial_001/PreviewSurface")
+    (source,) = surface.GetInput("diffuseColor").GetConnectedSources()[0]
+    assert source.sourceName == "rgb"
 
 
 def _obj_with_sliver(path: Path, *, sliver_extent: float) -> Path:
@@ -1790,6 +2123,87 @@ def test_usd_export_survives_tessellation_slivers_in_a_mesh_collider(tmp_path: P
     assert any("dropped 1 zero-volume sliver" in warning for warning in result.warnings)
 
 
+def _crumbs_on_a_bun(path: Path) -> tuple[Path, Path]:
+    """A 60 mm bun and one OBJ of 81 separate 2 mm crumbs: 80 resting on it, 1 floating above."""
+
+    bun = trimesh.creation.icosphere(subdivisions=3, radius=0.03)
+    directions = trimesh.creation.icosphere(subdivisions=2).vertices[:80]
+    crumbs = [
+        trimesh.creation.box(extents=(0.002, 0.002, 0.002)).apply_translation(0.03 * d)
+        for d in directions
+    ]
+    crumbs.append(
+        trimesh.creation.box(extents=(0.002, 0.002, 0.002)).apply_translation((0, 0, 0.05))
+    )
+    path.mkdir(parents=True, exist_ok=True)
+    bun.export(path / "bun.obj")
+    trimesh.util.concatenate(crumbs).export(path / "crumbs.obj")
+    return path / "bun.obj", path / "crumbs.obj"
+
+
+def test_surface_relief_is_small_pieces_resting_on_a_larger_piece() -> None:
+    bun = trimesh.creation.icosphere(subdivisions=3, radius=0.03)
+    crumb = trimesh.creation.box(extents=(0.002, 0.002, 0.002))
+    pieces = [
+        ("bun", bun),
+        ("resting", crumb.copy().apply_translation((0, 0, 0.0305))),
+        ("embedded", crumb.copy().apply_translation((0.0295, 0, 0))),
+        ("floating", crumb.copy().apply_translation((0.04, 0, 0))),
+        ("knob", trimesh.creation.box(extents=(0.01, 0.01, 0.01)).apply_translation((0, 0, 0.035))),
+    ]
+    assert usd_export._surface_relief_keys(pieces, min_count=2) == ["resting", "embedded"]
+    # A few small pieces on a body are not a coating: they may be a hook or a lever that works.
+    assert usd_export._surface_relief_keys(pieces) == []
+    # Without a larger body to rest on, small pieces are the object and all stay.
+    assert usd_export._surface_relief_keys(pieces[1:4], min_count=1) == []
+
+
+def test_usd_export_keeps_surface_relief_visual_only(tmp_path: Path) -> None:
+    bun_path, crumbs_path = _crumbs_on_a_bun(tmp_path / "assets" / "meshes")
+    model = ArticulatedObject("crumb_bun", assets=tmp_path)
+    body = model.part("bun", rigid_body=RigidBodyProperties())
+    body.visual(Mesh(bun_path.as_posix()), name="shell")
+    body.visual(Mesh(crumbs_path.as_posix()), name="crumbs")
+    body.visual(Sphere(radius=0.001), origin=Origin(xyz=(0.0, 0.0, -0.0305)), name="sesame")
+
+    result = export_object_to_usd(model, tmp_path / "out", asset_root=tmp_path)
+
+    stage = Usd.Stage.Open(result.usdc_path.as_posix())
+
+    def colliders(name: str) -> list[Usd.Prim]:
+        root = stage.GetPrimAtPath(f"/Asset/Links/bun/Collisions/{name}")
+        return [prim for prim in Usd.PrimRange(root) if prim.HasAPI(UsdPhysics.CollisionAPI)]
+
+    assert len(colliders("shell")) == 1
+    # Only the floating crumb keeps a collider; the resting ones and the primitive seed do not.
+    assert [prim.GetName() for prim in colliders("crumbs")] == ["crumbs_obj_component_080"]
+    assert not stage.GetPrimAtPath("/Asset/Links/bun/Collisions/sesame").IsValid()
+    visual_root = stage.GetPrimAtPath("/Asset/Links/bun/Visuals/crumbs")
+    assert sum(prim.IsA(UsdGeom.Mesh) for prim in Usd.PrimRange(visual_root)) == 1
+    assert any("81 surface-relief component(s)" in warning for warning in result.warnings)
+
+
+def test_usd_export_warns_when_a_part_exceeds_the_collider_budget(tmp_path: Path) -> None:
+    pebbles = [
+        trimesh.creation.box(extents=(0.006, 0.006, 0.006)).apply_translation((0.01 * i, 0, 0))
+        for i in range(usd_export._PART_COLLIDER_BUDGET + 1)
+    ]
+    mesh_path = tmp_path / "assets" / "meshes" / "pebbles.obj"
+    mesh_path.parent.mkdir(parents=True)
+    trimesh.util.concatenate(pebbles).export(mesh_path)
+    model = ArticulatedObject("pebbles", assets=tmp_path)
+    model.part("tray", rigid_body=RigidBodyProperties()).visual(
+        Mesh(mesh_path.as_posix()), name="pebbles"
+    )
+
+    result = export_object_to_usd(model, tmp_path / "out", asset_root=tmp_path)
+
+    assert any(
+        f"exports {usd_export._PART_COLLIDER_BUDGET + 1} colliders" in warning
+        for warning in result.warnings
+    )
+
+
 def test_newton_validation_lists_every_degenerate_collider_with_a_repair_hint() -> None:
     stage = Usd.Stage.CreateInMemory()
     body = UsdGeom.Xform.Define(stage, "/Asset/Links/carcass")
@@ -1817,3 +2231,47 @@ def test_newton_validation_lists_every_degenerate_collider_with_a_repair_hint() 
     message = str(excinfo.value)
     assert "shell_component_000" in message and "trough_component_003" in message
     assert "/Collisions/rib" not in message
+
+
+def test_usd_export_records_the_declared_gravity_hold_on_each_joint(tmp_path: Path) -> None:
+    from usdcraft.simulation.eval import inventory
+
+    model = ArticulatedObject("hold_asset", base_mode=BaseMode.FIXED)
+    base = model.part("base", inertial=Inertial.from_geometry(Box((0.4, 0.4, 0.4)), mass=2.0))
+    lid = model.part("lid", inertial=Inertial.from_geometry(Box((0.1, 0.1, 0.2)), mass=0.2))
+    wheel = model.part("wheel", inertial=Inertial.from_geometry(Box((0.1, 0.1, 0.2)), mass=0.2))
+    for part in (base, lid, wheel):
+        part.visual(Box((0.1, 0.1, 0.1)))
+    limits = MotionLimits(effort=1.0, velocity=1.0, lower=-0.5, upper=0.5)
+    model.articulation(
+        "lid hinge",
+        ArticulationType.REVOLUTE,
+        base,
+        lid,
+        axis=(1.0, 0.0, 0.0),
+        motion_limits=limits,
+        meta={"gravity_hold": True},
+    )
+    model.articulation(
+        "wheel axle",
+        ArticulationType.REVOLUTE,
+        base,
+        wheel,
+        axis=(1.0, 0.0, 0.0),
+        motion_limits=limits,
+        meta={"gravity_hold": False},
+    )
+    result = export_object_to_usd(model, tmp_path)
+    stage = Usd.Stage.Open(result.usdc_path.as_posix())
+    assert (
+        stage.GetPrimAtPath("/Asset/Joints/lid_hinge").GetCustomDataByKey("usdcraft:gravityHold")
+        is True
+    )
+    assert (
+        stage.GetPrimAtPath("/Asset/Joints/wheel_axle").GetCustomDataByKey("usdcraft:gravityHold")
+        is False
+    )
+    # The eval reads it back as the Author's pose-hold intent (rule R20).
+    joints = {j.path: j.gravity_hold for j in inventory.classify(result.usdc_path).joints}
+    assert joints["/Asset/Joints/lid_hinge"] is True
+    assert joints["/Asset/Joints/wheel_axle"] is False

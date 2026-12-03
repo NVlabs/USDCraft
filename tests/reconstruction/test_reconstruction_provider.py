@@ -139,7 +139,7 @@ def test_provider_task_matches_golden_and_stays_within_its_boundaries(tmp_path: 
         **common,
     )
     assert_matches_golden(
-        "reconstruction_provider",
+        "reconstruction_provider_free",
         reviewed,
         paths={str(workspace.root): "<workspace>", str(repo): "<repo>"},
     )
@@ -157,7 +157,6 @@ def test_provider_task_matches_golden_and_stays_within_its_boundaries(tmp_path: 
         "rg --files",
     ):
         assert absent not in task_text, absent
-    assert "SCALE\nmetres were set" in reviewed
     with pytest.raises(ValueError, match="reference access"):
         build_reconstruction_author_prompt(
             check_command="a",
@@ -420,6 +419,10 @@ def test_execute_provider_reconstruction_runs_the_direct_draft_flow(
     monkeypatch.setattr(f"{module}.compile_model", fake_compile)
     monkeypatch.setattr(f"{module}.persist_reconstruction", fake_persist)
     monkeypatch.setattr(
+        f"{module}.annotate_promoted_record",
+        lambda repo_root, record_id: captured.update(annotated=(repo_root, record_id)) or [],
+    )
+    monkeypatch.setattr(
         f"{module}.recover_pending_promotions", lambda _repo: SimpleNamespace(errors=())
     )
 
@@ -440,6 +443,8 @@ def test_execute_provider_reconstruction_runs_the_direct_draft_flow(
     assert result.record_id == "rec_provider_recon"
     assert result.workspace_dir is None
     assert result.provider == endpoint and result.to_dict()["provider"] == endpoint
+    assert captured["annotated"] == (captured["persist"]["repo_root"], "rec_provider_recon")
+    assert any('activity="training annotations written"' in line for line in progress)
     assert "nvidia-test-model" in progress[0]
     harness_kwargs = captured["harness_kwargs"]
     assert isinstance(harness_kwargs, dict)
@@ -484,7 +489,8 @@ def test_execute_provider_reconstruction_runs_the_direct_draft_flow(
     assert persisted["runtime"].to_dict()["model_id"] == "nvidia-test-model"
     assert persisted["runtime"].to_dict()["runtime_source"] == f"{endpoint}-responses-api"
     report = persisted["runtime_report"]
-    assert report["image_observation"] == "author_only"
+    # Image observation is off by default; the semantic image still reaches the Author.
+    assert report["image_observation"] == "disabled"
     assert report["harness"]["max_turns"] == 80
     assert report["preloaded_docs"] == list(PRELOADED_SDK_DOC_PATHS)
     assert "PRELOADED SDK REFERENCES" in task
@@ -551,6 +557,13 @@ def test_blocked_provider_author_retains_the_workspace_for_diagnosis(
     context = reconstruction_failure_context(excinfo.value)
     assert context is not None and context.workspace_dir.is_dir()
     assert context.workspace_dir.name == context.run_id
+    note_path = excinfo.value.refusal_path
+    assert note_path is not None
+    assert note_path.parent == repo.resolve() / "data/cache/refusals/reconstruction"
+    note = json.loads(note_path.read_text(encoding="utf-8"))
+    assert (note["product"], note["arm"]) == ("reconstruction", "provider")
+    assert note["blocked_reason"] == "unresolved evidence"
+    assert note["request"]["source_path"] == str(source.resolve())
     assert context.workspace_dir.parent.name == "reconstruction_author_runs"
     assert (context.workspace_dir / "model.py").is_file()
     assert not (repo / "data" / "records").exists() or not list(

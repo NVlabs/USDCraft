@@ -38,6 +38,18 @@ from sdk import (
     split_superellipse_side_loft,
     resample_side_sections,
     cut_opening_on_face,
+    rounded_slab_geometry,
+    warp_geometry,
+    project_uvs,
+    mirror_geometry,
+    array_geometry,
+    radial_array_geometry,
+    solidify_geometry,
+    push_geometry,
+    pile_geometry,
+    boolean_union,
+    boolean_difference,
+    boolean_intersection,
     mesh_from_geometry,
 )
 ```
@@ -84,6 +96,14 @@ MeshGeometry(
 )
 ```
 
+`uvs` are exported with the mesh and address any texture the visual's material samples.
+`texture` is the `TextureCanvas` a decal draws (see `54_decals_and_labels.md`);
+`mesh_from_geometry` writes geometry and UVs only, so a `texture` set on your own geometry is not
+exported and compile reports it. To paint a whole surface, give the mesh UVs (or `project_uvs`),
+save the image to `model.assets.mesh_path("paint.png")` and set
+`model.material(..., base_color_texture=model.assets.mesh_ref("paint.png"))`; for a graphic on
+part of a surface (a face, a label), place a `TextureCanvas` decal.
+
 Methods:
 
 ```python
@@ -93,7 +113,7 @@ geom.validate() -> MeshGeometry
 geom.health(*, tolerance=1e-9) -> MeshHealthReport
 geom.copy() -> MeshGeometry
 geom.clone() -> MeshGeometry
-geom.merge(other) -> MeshGeometry
+geom.merge(other, *more) -> MeshGeometry
 geom.translate(dx, dy, dz) -> MeshGeometry
 geom.scale(sx, sy=None, sz=None) -> MeshGeometry
 geom.rotate(axis, angle, origin=(0.0, 0.0, 0.0)) -> MeshGeometry
@@ -107,8 +127,15 @@ geom.to_obj() -> str
 geom.save_obj(path) -> None
 ```
 
+- `merge` appends meshes in place; pass every piece of a mesh built from many pieces in one
+  call (`body.merge(*petals)`), which checks the growing mesh once instead of once per piece.
 - Vertices are 3D points in meters.
-- Faces are 0-based triangle indices.
+- Faces are 0-based triangle indices, wound counter-clockwise seen from outside: the
+  right-hand normal of every face points out of the solid. Renderers cull back faces, so a
+  closed mesh wound inward shows its inside or disappears; when you build faces by hand,
+  check `mesh_health(geom)` for a negative signed orientation and swap two indices of every
+  face. `usdcraft check` warns (`check_generation_inside_out_surface`) about a visual whose
+  back faces are what a camera sees at rest.
 - Construction, `validate()`, managed materialization, and OBJ serialization
   reject non-finite vertices, non-triangle/non-integer faces, repeated corners,
   out-of-range indices, and misaligned UV arrays.
@@ -325,6 +352,8 @@ LatheGeometry.from_shell_profiles(
 
 - `profile`: iterable of `(radius, z)` points.
 - Radii must be non-negative.
+- A closed profile must not cross itself: the loop is turned counter-clockwise as a whole, so the
+  lobe a crossing makes winds the other way and renders inside out.
 - `from_shell_profiles(...)` is the recommended entry point for thin-walled
   revolved shells.
 
@@ -347,7 +376,8 @@ ExtrudeGeometry.centered(profile, height, *, cap=True, closed=True)
 ExtrudeGeometry.from_z0(profile, height, *, cap=True, closed=True)
 ```
 
-- `profile`: 2D closed profile in local XY.
+- `profile`: 2D closed profile in local XY that never crosses itself (a lobe a crossing makes
+  renders inside out).
 - `height`: positive extrusion length along Z.
 
 ### `ExtrudeWithHolesGeometry`
@@ -507,6 +537,115 @@ cut_opening_on_face(
 - It adds the internal side walls for an opening throat and works best when the
   target face is already open, as in a shell-like model.
 - `face`: one of `"+x"`, `"-x"`, `"+y"`, `"-y"`, `"+z"`, `"-z"`.
+
+## Outlines, Warps, UVs and Booleans
+
+### `rounded_slab_geometry(...)`
+
+```python
+rounded_slab_geometry(
+    outline,                 # closed (x, y) points in metres
+    thickness: float,
+    *,
+    edge_radius: float,      # 0 to thickness / 2
+    samples: int = 96,
+    edge_steps: int = 6,
+    smooth: bool = True,
+) -> MeshGeometry
+```
+
+- Extrudes a closed XY outline along Z, centred on Z = 0, with rounded top and bottom rims.
+- `smooth=True` passes the outline through a closed Catmull-Rom spline, so a few traced
+  points give a smooth curve; pass `False` for a polygon with straight sides.
+- `edge_radius` must stay below the outline's tightest corner radius.
+- Soles, brims, straps, tabs, panels and key blanks are outlines given a thickness.
+
+### `warp_geometry(...)`
+
+```python
+warp_geometry(geometry: MeshGeometry, fn) -> MeshGeometry   # fn(x, y, z) -> (x, y, z)
+```
+
+- Returns a copy with every vertex moved by `fn`; UVs are kept. A warp that mirrors the mesh
+  (such as swapping two axes) reverses the face winding so a closed mesh still faces outward.
+- Bends, curls and reshapes whole forms (a toe spring, a curved brim) and maps a flat slab onto
+  another plane, for example `lambda x, y, z: (x, z, y)` stands an XY slab in the XZ plane.
+- Only vertices move, so a large flat face stays flat between its corners. Subdivide such faces
+  before a bending warp, or a surface cut into the mesh (a pocket floor) can pass through the face
+  beside it and show from behind.
+
+### `project_uvs(...)`
+
+```python
+project_uvs(geometry: MeshGeometry, *, mode="box", axis="z") -> MeshGeometry
+```
+
+- Returns a copy with per-vertex UVs spanning the bounding box's longest side, for textures
+  such as `fabric_textures(size=(side, side))`. `mode="planar"` projects along `axis`;
+  `mode="box"` projects each vertex along its normal's main axis.
+
+### `mirror_geometry / array_geometry / radial_array_geometry`
+
+```python
+mirror_geometry(geometry, *, axis="x", keep_original=True) -> MeshGeometry
+array_geometry(geometry, count, *, step=(dx, dy, dz)) -> MeshGeometry
+radial_array_geometry(geometry, count, *, axis="z", center=(0, 0, 0), angle=2 * pi)
+```
+
+- `mirror_geometry` reflects across the plane where `axis` is 0 and keeps the original half, with
+  faces rewound outward: model one side of a symmetric object and mirror it. The halves stay
+  separate shells; `boolean_union(..., merge_planar_faces=False)` joins them into one solid.
+- `array_geometry` repeats a piece in a row; `radial_array_geometry` repeats it about an axis,
+  evenly over a full turn or from end to end of a partial `angle` (spokes, petals, eyelets).
+
+### `solidify_geometry(...)`
+
+```python
+solidify_geometry(surface: MeshGeometry, thickness: float, *, offset=0.0) -> MeshGeometry
+```
+
+- Gives an open or closed surface a wall `thickness` metres thick and closes open boundaries
+  with a rim, so a sheet becomes a solid. The face winding sets the outside; `offset` 1 grows
+  the wall outward, -1 inward, 0 centres it.
+- Keep the thickness well below the surface's tightest curvature radius.
+
+### `push_geometry(...)`
+
+```python
+push_geometry(geometry, *, center=(x, y, z), radius: float, offset=(dx, dy, dz))
+```
+
+- Moves the vertices within `radius` of `center` by up to `offset`, fading smoothly to zero at
+  `radius`: raise a toe box, dent a cushion, pinch a waist. Keep the push smaller than `radius`.
+- Pair it with `subdivide_geometry` first when the region has few vertices.
+
+### `pile_geometry(...)`
+
+```python
+pile_geometry(geometry, *, pile=0.0015, edge=0.002, seed=0) -> MeshGeometry
+```
+
+- Gives a closed body towel-like pile: refines it to triangles about `edge` across and sinks the
+  surface by up to `pile` between tufts a few millimetres across, the pattern of a towel's display
+  shell. Use it last, on a plush toy, cushion or fleece body, with `project_uvs` and a `terry`
+  `fabric_textures`. It needs a closed manifold mesh.
+
+### Coarse cage, smooth result
+
+`smooth_geometry(cage, subdivisions=3)` rounds a coarse closed mesh into a smooth surface while
+keeping edges sharper than `min_sharp_angle`; build a blocky box or loft cage of the form (a
+handle, a toe box, a seat cushion) and smooth it, as a modeller's subdivision surface does.
+
+### `boolean_union / boolean_difference / boolean_intersection`
+
+```python
+boolean_difference(a: MeshGeometry, b: MeshGeometry, *, merge_planar_faces=True)
+```
+
+- Solid booleans of two closed manifold meshes (`a - b`, `a + b`, `a & b`).
+- `merge_planar_faces=True` re-triangulates each flat face of the result, which keeps CAD-like
+  solids clean. Pass `False` for curved meshes (lofts, ellipsoids, SDF meshes): it is much
+  faster there and does not fail on near-coplanar slivers.
 
 ## Exporting to `sdk.Mesh`
 

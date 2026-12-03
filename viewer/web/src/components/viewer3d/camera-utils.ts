@@ -161,3 +161,31 @@ export function updateCameraClipping(
   camera.far = far;
   camera.updateProjectionMatrix();
 }
+
+/**
+ * Point the camera at `box` from its current viewing direction, at the distance that fits the
+ * box in view (a simulation playback's motion envelope).
+ */
+export function fitCameraToBox(
+  camera: THREE.PerspectiveCamera,
+  controls: { target: THREE.Vector3; update: () => void },
+  box: THREE.Box3,
+): void {
+  if (box.isEmpty()) {
+    return;
+  }
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const offset = camera.position.clone().sub(controls.target);
+  const direction = offset.lengthSq() > 1e-8 ? offset.normalize() : new THREE.Vector3(1, 0.8, 1).normalize();
+  const maxDim = Math.max(size.x, size.y, size.z);
+  const fov = camera.fov * (Math.PI / 180);
+  const distance = (maxDim / 2) / Math.tan(fov / 2) * 1.5;
+  camera.position.copy(center).add(direction.multiplyScalar(distance));
+  controls.target.copy(center);
+  const { near, far } = computeClipPlanesForBox(camera, box);
+  camera.near = near;
+  camera.far = far;
+  camera.updateProjectionMatrix();
+  controls.update();
+}

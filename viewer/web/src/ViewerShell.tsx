@@ -40,6 +40,10 @@ function renderGenerationInspector(
       onRenderOptionChange={context.onRenderOptionChange}
       onSnapshot={context.onSnapshot}
       collisionSupport={context.collisionSupport}
+      interactionContent={context.interactionContent}
+      simulationContent={context.simulationContent}
+      jointsLocked={context.jointsLocked}
+      physicsSummary={context.physicsSummary}
     />
   );
 }

@@ -88,6 +88,13 @@ def build_object_model() -> ArticulatedObject:
         Cylinder(radius=JAR_RADIUS, length=JAR_HEIGHT + LID_HEIGHT - LID_OVERLAP),
         mass=0.5,
     )
+    model.interaction(
+        "pick_up",
+        "pick",
+        "jar",
+        point=(0.0, -JAR_RADIUS, JAR_HEIGHT * 0.4),
+        approach=(0.0, 1.0, 0.0),
+    )
     return model
 
 

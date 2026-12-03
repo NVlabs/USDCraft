@@ -16,7 +16,7 @@
 
 """Strict Chromium render session and normalized-source carrier for Reconstruction evidence.
 
-The source-overlay carrier (``source_overlay.py``) and the subject-isolation contact sheets
+The source-overlay carrier (``multiview.py``) and the subject-isolation contact sheets
 (``isolation_render.py``) share this module: the carrier writes an already-normalized source
 (metres, Z-up) as a URDF plus GLB the Viewer render page can load, ``_ChromiumChannelLadder``
 tries Playwright's bundled Chromium and then the installed stable Chrome, and the errors name

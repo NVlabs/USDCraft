@@ -14,12 +14,12 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""NVIDIA Provider transport for the optional Reconstruction Subject-Isolation Agent.
+"""Provider transport for the optional Reconstruction Subject-Isolation Agent.
 
 `usdcraft reconstruction --mesh-cleanup` runs the same clean-context Subject-Isolation Agent as the
 Codex arm: the task text, the component inventory, both isolation contact sheets, the decision
 schema, the decision validation and the published manifest all come from
-:mod:`usdcraft.reconstruction.isolation_agent`. Only the transport differs. One NVIDIA request
+:mod:`usdcraft.reconstruction.isolation_agent`. Only the transport differs. One Provider request
 carries the staged task, the exact staged ``component_inventory.json`` bytes (the Codex Agent reads
 the same file from its read-only workspace) and the two contact sheets in the Codex attachment
 order; the decision returns through one strict function tool whose parameters are the shared
@@ -120,7 +120,7 @@ def run_subject_isolation_via_provider(
     bundle_builder: BundleBuilder | None = None,
     session_factory: SessionFactory | None = None,
 ) -> SubjectIsolationArtifacts:
-    """Run and freeze one clean-context subject-isolation decision through the NVIDIA Provider."""
+    """Run and freeze one clean-context subject-isolation decision through the Provider."""
 
     from usdcraft.pipeline.provider import NvidiaProviderError, NvidiaResponsesClient
 

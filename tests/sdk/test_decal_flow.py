@@ -122,3 +122,30 @@ def test_decal_glb_is_masked_when_canvas_contains_transparency(tmp_path: Path) -
 
     assert material["alphaMode"] == "MASK"
     assert material["alphaCutoff"] == 0.5
+
+
+def test_a_texture_on_own_geometry_is_reported_not_silently_dropped(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from sdk._core._mesh.booleans import mesh_texture_warnings
+
+    with activate_asset_session(AssetSession(tmp_path)):
+        model = ArticulatedObject(name="painted")
+        plain = model.material("white", rgba=(1, 1, 1, 1))
+        painted = model.material("paint", base_color_texture="paint.png")
+        part = model.part("body")
+        for name, material in (("bare", plain), ("textured", painted)):
+            geometry = CylinderGeometry(0.04, 0.1, radial_segments=16)
+            geometry.uvs = [(0.0, 0.0)] * len(geometry.vertices)
+            geometry.texture = TextureCanvas(64, 64)
+            mesh = replace(mesh_from_geometry(geometry, name), scale=(1.0, 1.0, 2.0))
+            part.visual(mesh, material=material, name=name)
+        part.visual(
+            mesh_from_geometry(CylinderGeometry(0.04, 0.1), "untextured"),
+            material=plain,
+            name="untextured",
+        )
+
+    messages = mesh_texture_warnings(model)
+    assert len(messages) == 1
+    assert "'bare'" in messages[0] and "base_color_texture" in messages[0]

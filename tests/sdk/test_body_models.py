@@ -64,23 +64,18 @@ def test_validation_rejects_nonrigid_physics_and_movable_articulations() -> None
     with pytest.raises(ValidationError, match="must be fixed.*non-rigid"):
         model.validate(strict=True)
 
-    standalone = ArticulatedObject("nonrigid_physics")
-    standalone.part(
-        "cloth",
-        body_model=BodyModel.SURFACE_DEFORMABLE,
-        inertial=Inertial.from_geometry(Box((0.2, 0.2, 0.01)), mass=0.1),
-    )
-    with pytest.raises(ValidationError, match="cannot define inertial"):
-        standalone.validate(strict=True)
 
-    rigid_properties = ArticulatedObject("nonrigid_rigid_properties")
-    rigid_properties.part(
+def test_static_nonrigid_parts_accept_rigid_body_physics() -> None:
+    model = ArticulatedObject("welded_physics")
+    model.part(
         "foam",
         body_model=BodyModel.VOLUME_DEFORMABLE,
+        inertial=Inertial.from_geometry(Box((0.2, 0.2, 0.05)), mass=0.02),
         rigid_body=RigidBodyProperties(),
     )
-    with pytest.raises(ValidationError, match="cannot define rigid_body"):
-        rigid_properties.validate(strict=True)
+
+    model.validate(strict=True)
+    assert model.parts[0].rigid_in_simulation
 
 
 def test_bounded_motion_limits_must_include_authored_zero_pose() -> None:
@@ -119,9 +114,13 @@ def test_exact_collision_copy_retains_nonrigid_type_for_host_qc() -> None:
         BodyModel.VOLUME_DEFORMABLE,
     ],
 )
-def test_urdf_records_nonrigid_rest_shape_collision_geometry(body_model: BodyModel) -> None:
+def test_urdf_welds_static_nonrigid_rest_shape_as_rigid_link(body_model: BodyModel) -> None:
     model = ArticulatedObject("typed_urdf")
-    hose = model.part("hose", body_model=body_model)
+    hose = model.part(
+        "hose",
+        body_model=body_model,
+        inertial=Inertial.from_geometry(Box((0.5, 0.02, 0.02)), mass=0.1),
+    )
     hose.visual(Box((0.5, 0.02, 0.02)), name="hose_rest_shape")
 
     root = ET.fromstring(compile_object_to_urdf_xml(model))
@@ -131,17 +130,11 @@ def test_urdf_records_nonrigid_rest_shape_collision_geometry(body_model: BodyMod
     assert link.attrib["usdcraft_body_model"] == body_model.value
     assert link.attrib["usdcraft_body_realization"] == "static_rest_pose"
     assert link.find("visual") is not None
-    assert link.find("inertial") is None
-    assert link.find("collision") is None
-    rest_shape = link.find("usdcraft_collision")
-    assert rest_shape is not None
-    assert rest_shape.attrib == {
-        "body_model": body_model.value,
-        "role": "deformable_contact",
-        "realization": "rest_shape",
-        "name": "hose_rest_shape",
-    }
-    assert rest_shape.find("geometry/box").attrib == {"size": "0.5 0.02 0.02"}
+    assert link.find("inertial/mass").attrib == {"value": "0.1"}
+    assert link.find("usdcraft_collision") is None
+    collision = link.find("collision")
+    assert collision is not None
+    assert collision.find("geometry/box").attrib == {"size": "0.5 0.02 0.02"}
 
 
 def test_urdf_keeps_rigid_collisions_standard_only() -> None:
@@ -179,14 +172,18 @@ def test_urdf_visual_only_export_omits_deformable_rest_shape_collision() -> None
         BodyModel.VOLUME_DEFORMABLE,
     ],
 )
-def test_usd_uses_static_rest_presentation_for_nonrigid_attachment(
+def test_usd_welds_static_nonrigid_part_to_its_parent(
     tmp_path: Path,
     body_model: BodyModel,
 ) -> None:
     model = ArticulatedObject("typed_usd")
-    body = model.part("body")
+    body = model.part("body", inertial=Inertial.from_geometry(Box((0.2, 0.2, 0.4)), mass=1.0))
     body.visual(Box((0.2, 0.2, 0.4)), name="shell")
-    hose = model.part("hose", body_model=body_model)
+    hose = model.part(
+        "hose",
+        body_model=body_model,
+        inertial=Inertial.from_geometry(Box((0.5, 0.02, 0.02)), mass=0.1),
+    )
     hose.visual(Box((0.5, 0.02, 0.02)), name="hose_rest_shape")
     model.articulation(
         "body_to_hose",
@@ -198,67 +195,74 @@ def test_usd_uses_static_rest_presentation_for_nonrigid_attachment(
     result = export_object_to_usd(model, tmp_path)
     stage = Usd.Stage.Open(result.usdc_path.as_posix())
     assert stage
-    body_prim = stage.GetPrimAtPath("/Asset/Links/body")
     hose_prim = stage.GetPrimAtPath("/Asset/Links/hose")
 
-    assert body_prim.GetCustomDataByKey("usdcraft:bodyModel") == "rigid"
-    assert body_prim.GetCustomDataByKey("usdcraft:bodyRealization") == "native"
     assert hose_prim.GetCustomDataByKey("usdcraft:bodyModel") == body_model.value
     assert hose_prim.GetCustomDataByKey("usdcraft:bodyRealization") == "static_rest_pose"
-    assert not hose_prim.HasAPI(UsdPhysics.RigidBodyAPI)
-    assert not hose_prim.HasAPI(UsdPhysics.MassAPI)
+    assert hose_prim.GetCustomDataByKey("usdcraft:attachment") is None
+    assert hose_prim.HasAPI(UsdPhysics.RigidBodyAPI)
+    assert UsdPhysics.MassAPI(hose_prim).GetMassAttr().Get() == pytest.approx(0.1)
     assert all("Deformable" not in schema for schema in hose_prim.GetAppliedSchemas())
-    body_collider = stage.GetPrimAtPath("/Asset/Links/body/Collisions/shell/Geom")
     hose_collision = stage.GetPrimAtPath("/Asset/Links/hose/Collisions/hose_rest_shape")
     hose_collider = stage.GetPrimAtPath("/Asset/Links/hose/Collisions/hose_rest_shape/Geom")
-    assert body_collider.HasAPI(UsdPhysics.CollisionAPI)
-    assert hose_collision.GetCustomDataByKey("usdcraft:collisionRole") == "deformable_contact"
-    assert hose_collision.GetCustomDataByKey("usdcraft:collisionRealization") == "rest_shape"
-    assert hose_collision.GetCustomDataByKey("usdcraft:bodyModel") == body_model.value
-    assert hose_collision.GetCustomDataByKey("usdcraft:runtimeCollisionEnabled") is False
-    assert hose_collider
-    assert not hose_collider.HasAPI(UsdPhysics.CollisionAPI)
-    assert not hose_collider.HasAPI(UsdPhysics.MeshCollisionAPI)
-    assert not stage.GetPrimAtPath("/Asset/Joints/body_to_hose")
-    assert hose_prim.GetCustomDataByKey("usdcraft:attachment") == {
-        "articulation": "body_to_hose",
-        "parent": "body",
-        "child": "hose",
-        "type": "fixed",
-        "realization": "static_rest_pose",
-    }
-    assert not stage.GetPrimAtPath("/Asset").HasAPI(UsdPhysics.ArticulationRootAPI)
-    assert result.metrics["body_model_counts"] == {
-        "rigid": 1,
-        "flexible_1d": int(body_model == BodyModel.FLEXIBLE_1D),
-        "surface_deformable": int(body_model == BodyModel.SURFACE_DEFORMABLE),
-        "volume_deformable": int(body_model == BodyModel.VOLUME_DEFORMABLE),
-    }
+    assert hose_collision.GetCustomDataByKey("usdcraft:collisionRole") is None
+    assert hose_collider.HasAPI(UsdPhysics.CollisionAPI)
+    filtered = UsdPhysics.FilteredPairsAPI(hose_prim).GetFilteredPairsRel().GetTargets()
+    assert [str(path) for path in filtered] == ["/Asset/Links/body"]
+    joint = UsdPhysics.FixedJoint(stage.GetPrimAtPath("/Asset/Joints/body_to_hose"))
+    assert joint
+    assert [str(path) for path in joint.GetBody0Rel().GetTargets()] == ["/Asset/Links/body"]
+    assert [str(path) for path in joint.GetBody1Rel().GetTargets()] == ["/Asset/Links/hose"]
     assert result.metrics["collision_shape_counts"] == {
-        "rigid_runtime": 1,
-        "deformable_rest_shape": 1,
+        "rigid_runtime": 2,
+        "deformable_rest_shape": 0,
         "deformable_live": 0,
     }
-    assert result.metrics["collision_geometry_derivation_enabled"] is True
-    assert "physics_collisions_included" not in result.metrics
-    packaged = Usd.Stage.Open(result.usdz_path.as_posix())
-    assert packaged
-    packaged_hose_collision = packaged.GetPrimAtPath("/Asset/Links/hose/Collisions/hose_rest_shape")
-    packaged_hose_collider = packaged.GetPrimAtPath(
-        "/Asset/Links/hose/Collisions/hose_rest_shape/Geom"
-    )
-    assert (
-        packaged_hose_collision.GetCustomDataByKey("usdcraft:collisionRealization") == "rest_shape"
-    )
-    assert not packaged_hose_collider.HasAPI(UsdPhysics.CollisionAPI)
-    # Static rest-pose export of a non-rigid body model is a fixed exporter capability, reported
-    # as aggregated informational notes rather than per-part warnings.
     assert not result.warnings
     assert any(
-        "runtime deformation is not represented" in note and f"hose ({body_model.value})" in note
+        "welded to their FIXED parent" in note and f"hose ({body_model.value})" in note
         for note in result.notes
     )
-    assert any(
-        "no native physics joint is authored" in note and "body_to_hose" in note
-        for note in result.notes
+    assert not any("no native physics joint is authored" in note for note in result.notes)
+
+
+def test_welded_part_filters_only_its_jointed_component(tmp_path: Path) -> None:
+    model = ArticulatedObject("ring_set")
+    base = model.part("base", inertial=Inertial.from_geometry(Box((0.2, 0.2, 0.02)), mass=0.5))
+    base.visual(Box((0.2, 0.2, 0.02)))
+    ring = model.part("ring", inertial=Inertial.from_geometry(Box((0.1, 0.1, 0.01)), mass=0.05))
+    ring.visual(Box((0.1, 0.1, 0.01)))
+    rope = model.part(
+        "rope",
+        body_model=BodyModel.FLEXIBLE_1D,
+        inertial=Inertial.from_geometry(Box((0.1, 0.01, 0.01)), mass=0.01),
     )
+    rope.visual(Box((0.1, 0.01, 0.01)))
+    model.articulation("place_ring", ArticulationType.FLOATING, parent=base, child=ring)
+    model.articulation("wrap", ArticulationType.FIXED, parent=ring, child=rope)
+
+    stage = Usd.Stage.Open(export_object_to_usd(model, tmp_path).usdc_path.as_posix())
+
+    # The ring is a separate free object: the rope still collides with the base.
+    rope_prim = stage.GetPrimAtPath("/Asset/Links/rope")
+    targets = UsdPhysics.FilteredPairsAPI(rope_prim).GetFilteredPairsRel().GetTargets()
+    assert [str(path) for path in targets] == ["/Asset/Links/ring"]
+
+
+def test_welded_convex_decomposition_is_capped() -> None:
+    from pxr import Sdf
+
+    from sdk._core._usd_backend_layers import (
+        WELDED_MAX_CONVEX_HULLS,
+        author_physx_convex_decompositions,
+    )
+
+    stage = Usd.Stage.CreateInMemory()
+    stage.DefinePrim("/Hose", "Mesh")
+    author_physx_convex_decompositions(
+        stage, [Sdf.Path("/Hose")], max_convex_hulls=WELDED_MAX_CONVEX_HULLS
+    )
+    hulls = stage.GetPrimAtPath("/Hose").GetAttribute(
+        "physxConvexDecompositionCollision:maxConvexHulls"
+    )
+    assert hulls.Get() == WELDED_MAX_CONVEX_HULLS == 8

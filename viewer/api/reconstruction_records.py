@@ -71,6 +71,7 @@ from viewer.api.schemas import (
     ReconstructionRecordDetailResponse,
     ReconstructionRecordEvidenceResponse,
     ReconstructionRecordSummaryResponse,
+    simulation_fidelity_response,
 )
 from viewer.api.validation_cache import (
     MaterializationSignature,
@@ -1103,6 +1104,7 @@ class ReconstructionRecordStore:
             or record.get("created_at"),
         )
         summary = ReconstructionRecordSummaryResponse(
+            simulation_fidelity=simulation_fidelity_response(record),
             duration_seconds=duration,
             batch_id=_string(batch.get("batch_id")),
             batch_row_id=_string(batch.get("row_id")),

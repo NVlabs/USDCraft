@@ -16,6 +16,13 @@ the whole object hovering. Check the minimum z of your base part and shift it so
 the contact surface lands exactly on the plane. This is about placement, not any
 one geometry type — the same applies to feet, bases, wheels, and stands.
 
+The asset must also stand in that pose. The compile report warns when the centre of mass lies
+more than 2 mm outside the colliders touching the floor (those within 2 mm of the lowest one):
+the asset tips over as the simulation starts and its joints are shaken by the fall. Bring every
+support that should carry it (legs, sides, a base) down to the floor, or move mass over the
+support. An asset with a rod, or whose limp cloth carries more than a fifth of the mass, is not
+measured.
+
 ## Import
 
 ```python

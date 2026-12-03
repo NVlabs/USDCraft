@@ -74,6 +74,17 @@ def test_batch_accepts_text_image_and_image_only_rows(tmp_path: Path) -> None:
     assert rows[2].prompt == "a red lamp" and rows[2].image_path == image.resolve()
 
 
+def test_batch_image_observation_is_off_unless_requested(tmp_path: Path) -> None:
+    csv_path = tmp_path / "observe.csv"
+    csv_path.write_text(
+        "row_id,prompt,image_path,image_observation\na,a lamp,,\nb,a lamp,,1\n", encoding="utf-8"
+    )
+    assert [row.image_observation for row in load_provider_batch(csv_path)] == [False, True]
+    csv_path.write_text("row_id,prompt,image_path,image_observation\na,a lamp,,maybe\n")
+    with pytest.raises(ValueError, match="image_observation must be true/false or 1/0"):
+        load_provider_batch(csv_path)
+
+
 def test_batch_preserves_quoted_multiline_prompt(tmp_path: Path) -> None:
     csv_path = tmp_path / "jobs.csv"
     _write_csv(
@@ -122,7 +133,7 @@ def test_batch_rejects_unknown_columns_and_lists_the_allowed_set(
     message = str(exc_info.value)
     assert f"unknown columns: {column}." in message
     assert (
-        "Allowed columns: row_id, prompt, image_path, label, model, reasoning, api_style."
+        "Allowed columns: row_id, prompt, image_path, label, image_observation, model, reasoning, api_style."
         in message
     )
     # The model/reasoning pairing is mentioned only by the actual pairing error.
@@ -149,22 +160,6 @@ def test_batch_rejects_an_unknown_api_style(tmp_path: Path) -> None:
     csv_path.write_text("row_id,prompt,image_path,api_style\none,a lamp,,grpc\n")
     with pytest.raises(ValueError, match="invalid api_style 'grpc'"):
         load_provider_batch(csv_path)
-
-
-def test_batch_binds_row_runtime_and_api_style(tmp_path: Path) -> None:
-    csv_path = tmp_path / "jobs.csv"
-    csv_path.write_text(
-        "row_id,prompt,image_path,label,model,reasoning,api_style\n"
-        "a,a lamp,,Lamp,azure/openai/test-model-b,low,chat-completions\n"
-        "b,a chair,,,,,\n"
-    )
-    first, second = load_provider_batch(csv_path)
-    assert (first.model, first.reasoning, first.api_style) == (
-        "azure/openai/test-model-b",
-        "low",
-        "chat-completions",
-    )
-    assert (second.model, second.reasoning, second.api_style) == (None, None, None)
 
 
 def test_batch_rejects_duplicate_column_names(tmp_path: Path) -> None:
@@ -602,6 +597,7 @@ def test_batch_keyboard_interrupt_returns_immediately_with_partial_snapshot(
             "total": 3,
             "completed": 1,
             "succeeded": 1,
+            "blocked": 0,
             "failed": 0,
             "cancelled": 1,
             "in_flight": 1,
@@ -858,6 +854,7 @@ def test_generation_worker_runs_the_direct_primitive_with_the_bound_run_id(
     assert "stage=author" in (control / "progress.jsonl").read_text()
 
 
+@pytest.mark.slow
 def test_generation_supervisor_reports_a_real_worker_failure_without_api_calls(
     tmp_path: Path,
 ) -> None:
@@ -871,7 +868,7 @@ def test_generation_supervisor_reports_a_real_worker_failure_without_api_calls(
     if os.name != "posix":
         pytest.skip("POSIX process-group deadline")
     # No .env in this repository root: the worker fails at credential resolution, before any
-    # workspace or NVIDIA request.
+    # workspace or Provider request.
     result = execute_with_deadline(
         GENERATION_DEADLINE,
         {"repo_root": tmp_path, "prompt": "a lamp", "keep_workspace": False},

@@ -18,9 +18,4 @@
 
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError, version
-
-try:
-    __version__ = version("usdcraft")
-except PackageNotFoundError:  # running from a source tree without an installed distribution
-    __version__ = "0+unknown"
+__version__ = "2.0.0"

@@ -55,12 +55,10 @@ def run_reconstruction_author(
     process_runner: ProcessRunner | None = None,
     source_usd_path: Path | None = None,
 ) -> CodexRunResult:
-    """Run one fresh Author with only the semantic image initially attached."""
+    """Run one fresh Author with the semantic image (and the photo close-up and baseline)."""
 
     if workspace.repo_root != request.repo_root:
         raise ValueError("Reconstruction Author workspace and request use different repositories.")
-    if workspace.attached_images != (workspace.semantic_image_path,):
-        raise ValueError("The Reconstruction Author must receive exactly the semantic image.")
     common: _CodexTaskKwargs = {
         "prompt": prompt,
         "attached_images": workspace.attached_images,

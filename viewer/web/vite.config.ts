@@ -39,7 +39,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
-        // Headless review renderer page (A2+): same scene/loader/material code,
+        // Headless review renderer page: same scene/loader/material code,
         // no UI chrome, driven via window.usdcraftRenderer by Playwright.
         render: fileURLToPath(new URL("./render.html", import.meta.url)),
       },

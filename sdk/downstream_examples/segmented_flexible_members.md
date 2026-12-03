@@ -62,18 +62,8 @@ no spherical joint, so the URDF export is a floating-joint fallback with `usdcra
 not dynamically equivalent. Portable non-zero damping is not available for this spatial mode.
 Use `PlanarSegmentJoint(axis=..., lower=..., upper=..., damping=..., friction=...)` when one bending
 plane is an honest model: its revolute joints and limits are represented in both URDF and USDC.
-URDF writes joint dynamics directly. Shared USD authoring represents passive damping with a
-zero-stiffness DriveAPI and converts the SDK per-radian coefficient to USD's per-degree
-representation. The flattened PhysX entry retains that DriveAPI and authors
-the helper's deliberate legacy `PhysxJointFrictionCoefficient(friction)` as
-`physxJoint:jointFriction`; the Newton overlay authors passive damping as native `mjc:damping`
-without an actuator, uses the helper's legacy `MotionProperties.friction` fallback for
-`mjc:frictionloss`, and removes the applied DriveAPI token while leaving its properties as inactive
-metadata. Isaac Sim 6 has no MJC mapping for the authored velocity limit,
-so Newton export preserves that SDK value in `usdcraft` custom data and records that fact as an
-informational note in the compile report.
-Spatial spherical joints have only static Newton validation. Any runtime-support claim requires
-separate downstream evaluation; it is not part of USDCraft acceptance.
+URDF writes joint dynamics directly; USD represents passive damping with a zero-stiffness drive
+and joint friction with `physxJoint:jointFriction`.
 
 The returned member exposes `head`, `parts`, `joints`, `tail`, and
 `tail_attachment_origin`. Attach a separately authored rigid payload to `member.tail` with a real

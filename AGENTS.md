@@ -1,196 +1,172 @@
-# USDCraft repository agent entrypoint
+# USDCraft agent guide
 
-This file is the entry contract for a **repository agent** working in this checkout: it routes
-tasks to the component that owns the relevant behavior and defines how to invoke the public
-Generation and Reconstruction workflows for the user. This file is intentionally not an Author
-prompt, SDK manual, evidence specification, backend handbook or storage schema.
+This file tells a coding agent (such as Codex) working in this repository how to carry out what the
+user asks: install USDCraft, generate and reconstruct assets, run the action tests, open the
+viewer, and change the code. Read only the documents a task needs; the code and its tests are the
+final authority.
 
-Executable source and focused tests are the final authority. Component-local documentation explains
-ownership and invariants. The root `README.md` is the user quickstart. Read only the documentation
-routed by the current task instead of loading every repository document.
+## Rules for every task
 
-## Product and role boundary
+- Run commands from the repository root with `uv run usdcraft ...`; `--help` on any command lists
+  its options.
+- Pass exactly the inputs and options the user gives. Do not invent a prompt, label or setting.
+- Never ask for, print or write an API key. The user puts it in `.env` themselves.
+- Never create or edit a record by hand; records are written only by the commands below.
+- Do not install system packages, run remote install scripts or accept a license for the user.
+  List what the user has to run and stop.
+- After a run, report the printed `record_id`, any warnings and how to open it in the viewer. A run
+  that ends with `status=blocked` (exit code 3) means the agent declined the request: report its
+  `blocked_reason` as the outcome and do not retry it.
 
-USDCraft has three separate product directions:
+## Install USDCraft
 
-- **Generation** creates a new asset from text, one inspiration image, or both.
-- **Reconstruction** reconstructs one declared source instance from typed evidence and creates
-  canonical records through its Provider arm (default) or its Codex arm.
-- **Edit** is not implemented.
-
-The image-observation task contract body is single-sourced in `usdcraft/pipeline/observation.py`; each
-product supplies only its own semantic profile (agent identity, attached evidence, reading
-authority, dimension ownership, render handling). Sharing that contract body never merges product
-semantics: do not move Generation request semantics, Reconstruction evidence authority or runtime
-agent context into the shared wording or into a generic Observation workflow. Never
-silently reuse a Generation image as Reconstruction evidence; the user must explicitly supply it
-to Reconstruction as the subject's semantic image.
-
-Runtime Generation Authors, Reconstruction Authors, Image-Observation Agents and Subject-Isolation
-Agents author, observe or classify one staged asset under their exact task prompts; they do not
-redesign this repository. The deterministic Host stages, compiles, exports, validates, persists and
-recovers. Storage and Viewer are application components, not
-semantic reviewers. Product-launched Codex Author and isolation processes intentionally do not
-receive this repository entrypoint.
-
-## User command interface
-
-Time and turn limits are Provider-only: Provider `--timeout` (each Provider HTTP request, default
-900 s), batch `--run-timeout` (each row's total time, default 1920 s; `0` removes the limit) and
-Reconstruction `--max-turns` (Generation has a fixed 64-turn budget). The Codex arm has no time or
-turn limit and accepts none of these options. Pass them only when the user supplies them. A shared
-CSV may contain Provider-only columns (`api_style`, and `max_turns` for Reconstruction), but for
-the Codex batch commands those cells must be empty; a non-empty value is rejected as
-Provider-only. Apart from these limits, the Provider and Codex arms of each product accept the same
-options, including Reconstruction `--mesh-cleanup`. Every run command, single or batch, keeps a
-successful run's working directory only with `--keep-workspace`.
-
-### Installation (`uv sync`, `usdcraft setup`)
-
-When the user asks to install or set up USDCraft, check the prerequisites first: macOS or Linux,
-[`uv`](https://docs.astral.sh/uv/), and Node.js ^20.19 or >=22.12 with npm (`uv` provides Python
-3.12). If one is missing, report it with its install link and stop; do not install system packages
-or run remote install scripts. Otherwise run, from the repository root:
+Check the prerequisites first: macOS or Linux, [`uv`](https://docs.astral.sh/uv/), and Node.js
+^20.19 or >=22.12 with npm. If one is missing, report it with its install link and stop. Otherwise:
 
 ```bash
 uv sync
 uv run usdcraft setup
 ```
 
-`usdcraft setup` installs Playwright Chromium, builds the viewer and creates the `data/` layout. On
-Ubuntu, if Chromium reports missing system libraries, tell the user to run
-`uv run playwright install-deps chromium` (it needs administrator rights). Finish by reporting that
+On Ubuntu, if Chromium reports missing system libraries, tell the user to run
+`uv run playwright install-deps chromium` (it needs administrator rights). Finish by saying that
 the Codex workflows are ready, and that the API workflows need `OPENAI_API_KEY` in `.env` (copied
-from `.env.example`). The user sets the key themselves: never ask for its value or write it.
+from `.env.example`).
 
-### Generation through the Provider (OpenAI or NVIDIA API) (`usdcraft generation`)
+## Set up the action tests
 
-`usdcraft generation` is the direct-execution Provider arm and the default entry point: it starts
-immediately with no preflight or fingerprint, runs one Author, and promotes one record. Use it only
-when the user explicitly asks to generate; pass exactly the text, `--image` and `--label`
-the user supplies. Both input modes use one Author with candidate inspection and repair.
-`generation-batch` runs CSV rows through the same primitive; use it only when the user explicitly
-selects that interface. Report the printed `record_id`, warnings and viewer
-line. See `usdcraft/pipeline/provider/README.md` for the shared primitive and boundaries.
+The action tests (`usdcraft eval`) and the viewer's simulations need an NVIDIA GPU and a separate
+Python environment with **Isaac Sim 6.2.0 and Isaac Lab 44.0.1**. By default it lives in
+`usdcraft-isaac-env/` in the repository root (ignored by git), where USDCraft finds it without
+further configuration.
 
-### Generation through Codex (`usdcraft generation-codex`)
+1. **Check the machine.** Run `nvidia-smi`. If there is no NVIDIA GPU or driver, or the GPU, driver
+   or operating system does not meet the
+   [Isaac Sim requirements](https://docs.isaacsim.omniverse.nvidia.com/latest/installation/requirements.html),
+   report that and stop. In practice this means Linux with an NVIDIA GPU (the setup below is verified
+   on Linux x86_64). Installing also needs `git` (some packages come from git repositories), `cmake`
+   and a C/C++ compiler (one package is built from source), and about 30 GB of disk; if one is
+   missing, tell the user what to install.
+2. **Use an existing environment** if the user has one: check it with
+   `<python> -c "import isaacsim, isaaclab, isaaclab_physx"` and have the user set
+   `export USDCRAFT_ENGINE_PYTHON=<python>` in their shell profile. Then go to step 5.
+3. **Otherwise install the default one.** Isaac Lab 44.0.1 is the
+   [Isaac Lab](https://github.com/isaac-sim/IsaacLab) `main` branch at commit `bb4d991`; its lock
+   file pins Isaac Sim 6.2.0. From the repository root:
 
-When the user explicitly selects direct execution, use `generation-codex --direct` with the
-supplied inputs. This authorizes immediate execution after input validation without a fingerprint
-exchange. When the user selects CSV batch, use `generation-codex-batch <csv>` (the same CSV
-columns as `generation-batch`); each row runs the same direct Codex primitive, with default
-`--model`/`--reasoning` (a per-row CSV pair overrides both). These explicit interfaces are
-exceptions to the default protocol below. Never add `--direct` merely to bypass an unapproved
-default preflight.
+   ```bash
+   git clone https://github.com/isaac-sim/IsaacLab.git usdcraft-isaac-env/IsaacLab
+   git -C usdcraft-isaac-env/IsaacLab checkout bb4d9915f48e0529b6fc5c2982629aed0891b574
+   cd usdcraft-isaac-env/IsaacLab
+   UV_PROJECT_ENVIRONMENT=../venv uv sync --frozen --extra isaacsim
+   cd ../..
+   uv pip install --python usdcraft-isaac-env/venv/bin/python imageio-ffmpeg==0.6.0   # test videos
+   ```
 
-When the user explicitly asks for the Codex arm without selecting one of those interfaces:
+   This downloads several GB; the python is `usdcraft-isaac-env/venv/bin/python`.
+4. **Accept the Isaac Sim license.** The first start asks for it. The user runs, in their own
+   terminal, `usdcraft-isaac-env/venv/bin/python -c "import isaacsim"` and answers the prompt; do
+   not accept it for them.
+5. **Verify.** Compile an SDK example and drop it:
 
-1. Read `usdcraft/generation/README.md` and run the requested command **without**
-   `--confirm-generation`. This is the zero-write preflight and must not start Codex or create a
-   workspace/record.
-2. Report the compact approval summary exactly once: normalized prompt, resolved model, reasoning
-   effort, input mode, absolute image path when present, and fingerprint. Do not paste the diagnostic
-   `--json` payload or repeat internal roots, hashes, schemas, executables or output layers.
-3. Ask the user to approve or cancel, then end the turn. Never infer approval from the original
-   request and never confirm in the same turn as preflight.
-4. Only after a later explicit approval, rerun the same inputs with
-   `--confirm-generation <fingerprint>`. Any bound-input change requires a new preflight.
+   ```bash
+   mkdir -p /tmp/usdcraft-check
+   # copy the python block of sdk/_examples/base/dynamic_volume_stress_ball.md to /tmp/usdcraft-check/model.py
+   uv run usdcraft compile /tmp/usdcraft-check/model.py --output /tmp/usdcraft-check/out --no-render
+   uv run usdcraft eval --usd /tmp/usdcraft-check/out/isaac/asset.usda --probe drop --video none \
+     --output /tmp/usdcraft-check/eval
+   ```
 
-Valid inputs are text, text plus at most one inspiration image, or one image with no explicit text.
-An empty request is invalid. Inside a Codex task, inherit that root task's model and reasoning
-effort; outside Codex, provide `--model` and `--reasoning` together. Do not create canonical records
-by hand. Both arms use one Author with candidate inspection and repair.
+   The setup works when `/tmp/usdcraft-check/eval/summary.csv` shows `status` `completed` and
+   `env_ok` `True`. `env_ok` `False` means the engine versions differ from those above: the tests
+   still run, but say so when reporting results.
 
-### Reconstruction through the Provider (OpenAI or NVIDIA API) (`usdcraft reconstruction`)
+## Generate an asset
 
-`usdcraft reconstruction` is the direct-execution Provider arm: it starts immediately with no
-preflight or fingerprint, runs one Author, and promotes one record. Use it only when the user
-explicitly asks to reconstruct; pass exactly the source, `--image`, and any `--prompt`, capability
-flags, frame, guidance, label or `--mesh-cleanup` the user supplies. Every model uses the same shared harness, with no
-independent critic. The source mesh is always the metric authority for each attribute it reliably
-resolves. The image fixes identity, shape character, pose categories and required visible parts,
-including those absent from the brief; unresolved metrics are constrained hypotheses. Both Authors
-always have AXIAL, measure_face, direct mesh measurement, on-demand source rendering and candidate
-rendering. `--[no-]image-observation` controls the advisory observation. The Author starts with only
-the semantic image; source views are requested through `render_source` (Provider) or
-`recon-render-source` (Codex). Provider `--max-turns` sets the Author
-budget (80 by default). Image-observation inventories are advisory. A source without units whose
-longest side sits on 1.0 or 2.0 is treated as unit-normalized: the arm estimates its real scale
-from the semantic image and records the estimate; pass `--meters-per-unit` when the user knows the
-scale. Without `--prompt` the Host supplies the same deterministic default request text as
-Generation (a sentence naming the primary subject); do not compose one for the user.
-`--mesh-cleanup` (default off) runs the optional Subject-Isolation Agent through the Provider transport
-exactly as on the Codex arm; pass it only when the user asks for mesh cleanup. Report the printed
-`record_id`, warnings and viewer line.
-`reconstruction-batch` runs CSV rows through the same primitive (columns: see
-`usdcraft/reconstruction/README.md#reconstruction-csv`); use it only when the user
-explicitly selects that interface, and preserve the user-supplied switch settings. A CSV
-`mesh_cleanup` cell (true/false, default off) selects mesh cleanup per row on both batch commands.
+Inputs: text, one reference image (`--image`), or both.
 
-### Reconstruction through Codex (`usdcraft reconstruction-codex`)
+- **Via the API** (needs `OPENAI_API_KEY`): `usdcraft generation "<request>" [--image PATH]`
+  starts right away. `generation-batch <csv>` runs a CSV (columns:
+  [`usdcraft/generation/README.md`](usdcraft/generation/README.md#generation-csv)).
+- **Via Codex** (no API key, no time limit): `usdcraft generation-codex`, using the confirmation
+  steps below. When the user asks to start directly, add `--direct` instead.
+  `generation-codex-batch <csv>` runs a CSV directly.
 
-When the user explicitly selects direct execution, use `reconstruction-codex --direct` with the
-supplied inputs. This authorizes immediate execution after input validation without a fingerprint
-exchange. When the user selects CSV batch, use `reconstruction-codex-batch <csv>`; each row runs
-the same direct Codex primitive, with default `--model`/`--reasoning` (a per-row CSV pair
-overrides both). Without an explicit pair, a Codex command run inside a Codex task inherits that
-root task's model and reasoning effort; outside Codex, pass both.
-These explicit interfaces are exceptions to the default protocol below. Never add `--direct`
-merely to bypass an unapproved default preflight.
+Inside Codex, the Codex commands use the conversation's model and reasoning effort; otherwise, or
+when the user names others, pass `--model` and `--reasoning` together.
 
-When the user explicitly asks for the Codex arm:
+## Reconstruct an object
 
-1. Read `usdcraft/reconstruction/README.md` and run the requested command **without**
-   `--confirm-reconstruction`. This is a zero-write Host preflight; it starts neither isolation nor
-   authoring and creates no workspace/record. Pass exactly the source, `--image`, and any
-   `--prompt`, capability flags, frame, guidance, label or `--mesh-cleanup` the user supplies.
-2. Report one compact approval summary containing source, semantic image, request text, declared
-   frame, mesh-cleanup state, resolved capability switches, model, reasoning effort, guidance and
-   label when present, and fingerprint.
-3. Ask the user to approve or cancel, then end the turn. Do not infer approval or execute a
-   confirmed run in the preflight turn.
-4. Only a later exact `--confirm-reconstruction <fingerprint>` may start the automatic chain. Any
-   bound-input or option change requires a new preflight.
+Inputs: a source mesh and `--image` with a photo of the same object; optionally `--prompt`,
+`--guidance`, `--label`, the source frame (`--up-axis`, `--front-axis`, `--meters-per-unit`),
+`--mesh-cleanup` and `--photo-evidence`, only when the user gives them.
 
-Confirmation authorizes the Provider arm's chain under Codex transport: the scale estimate for a
-unit-normalized mesh (a Host derivation recorded in the request, never a new approval), the freeze,
-optional isolation, mesh preprocess, image observation, one Codex Author over the same task
-doctrine, the Host gate and one `reconstruction_ready` record. There is no hidden evaluator or
-semantic Host reviewer. Never create a Reconstruction record by hand. Report the printed
-`record_id`, warnings and viewer line.
+- **Via the API:** `usdcraft reconstruction <mesh> --image <photo>`; `reconstruction-batch <csv>`
+  for a CSV (columns:
+  [`usdcraft/reconstruction/README.md`](usdcraft/reconstruction/README.md#reconstruction-csv)).
+- **Via Codex:** `usdcraft reconstruction-codex`, with the confirmation steps below or `--direct`;
+  `reconstruction-codex-batch <csv>` for a CSV.
 
-The semantic image is the reconstruction target's semantic record on both arms; it remains distinct
-from AXIAL and the mesh reference views. Read `usdcraft/reconstruction/EVIDENCE.md` only for
-evidence-contract work. Evaluation ground truth and case mappings must never enter the runtime
-prompt.
+## Confirming a Codex run
 
-## Knowledge routing
+Unless the user asked to start directly:
 
-Read the smallest matching set before changing a component:
+1. Run the command without `--confirm-generation` / `--confirm-reconstruction`. This only checks
+   the inputs and prints a summary and a fingerprint; it starts nothing.
+2. Show the user the summary once (the request, inputs, model, reasoning effort and fingerprint),
+   ask them to approve or cancel, and end the turn.
+3. After the user approves in a later message, rerun the same command with
+   `--confirm-generation <fingerprint>` (or `--confirm-reconstruction <fingerprint>`). If any
+   input changed, check again first.
 
-| Task | Read first | Executable authority |
+Never add `--direct` only to skip a confirmation the user has not given.
+
+## Run the action tests
+
+```bash
+uv run usdcraft eval --record <record_id>                # drop, pick and the asset's own tests
+uv run usdcraft eval --record <record_id> --probe fold   # chosen tests only
+```
+
+To find a record, for example "my latest asset", list `data/records/` and take the record whose
+`record.json` has the newest `created_at`. Results go to `data/cache/record_evals/<record_id>/<time>/`,
+and the viewer's Simulation tab replays them. Report from `summary.csv`: per test,
+`status`, the rule in `problem` (a failure) or `flag` (a warning), and `env_ok`. The tests and rules
+are described in [`usdcraft/simulation/README.md`](usdcraft/simulation/README.md). If the command
+reports no Isaac Sim environment, go through [Set up the action tests](#set-up-the-action-tests).
+
+## Other tasks
+
+| The user asks to | Run |
+| --- | --- |
+| Open the viewer | `uv run usdcraft viewer` (http://127.0.0.1:8770); it runs simulations when the Isaac Sim environment is set up; `--read-only --host 0.0.0.0` shares a review copy |
+| Check or compile a `model.py` | `uv run usdcraft check <model.py>`, `uv run usdcraft compile <model.py> --output <dir>` |
+| Rebuild a record's exported files | `uv run usdcraft rematerialize <record_id>` |
+| Write training annotations | `uv run usdcraft training-annotate <record_id>` |
+| Check stored records | `uv run usdcraft generation-validate --all`, `uv run usdcraft reconstruction-validate --all` |
+
+Where results are stored: [`data/README.md`](data/README.md).
+
+## Changing the code
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for the checks a change must pass and
+[`docs/architecture.md`](docs/architecture.md) for the rules that span components, then the
+document of the component you change:
+
+| Component | Document | Code |
 | --- | --- | --- |
-| User setup and command examples | `README.md` | `usdcraft/cli.py` |
-| Cross-product or Host-boundary design | `docs/architecture.md` | Shared prompts, compile and storage tests |
-| Shared Author pipeline / execution / tools | `usdcraft/pipeline/README.md` | `usdcraft/pipeline/`, `usdcraft/render/service.py` |
-| Shared Author-task blocks (physical-authoring policy, observation contract body) | docstrings of `usdcraft/pipeline/policy.py`, `usdcraft/pipeline/observation.py` | same files |
-| Generation / Codex arm | `usdcraft/generation/README.md` | `usdcraft/generation/` |
-| Provider (OpenAI or NVIDIA API) / Batch | `usdcraft/pipeline/provider/README.md` | `usdcraft/pipeline/provider/`, `usdcraft/pipeline/batch.py`, product `provider_batch.py` |
+| Command line | `README.md` | `usdcraft/cli.py` |
+| Shared agent pipeline and its rules | `usdcraft/pipeline/README.md` | `usdcraft/pipeline/` |
+| Generation | `usdcraft/generation/README.md` | `usdcraft/generation/` |
 | Reconstruction | `usdcraft/reconstruction/README.md` | `usdcraft/reconstruction/` |
-| Reconstruction evidence / AXIAL | `usdcraft/reconstruction/EVIDENCE.md` | `prompt.py`, `axial.py`, `diagnostics.py` |
-| Public authoring SDK | `sdk/README.md`, then only relevant `sdk/_docs/**` | `sdk/_profiles.py`, `sdk/_core/` |
-| Check, compile, USD/export/backends | `usdcraft/compile/README.md` | `usdcraft/compile/`, SDK exporters/tests |
-| Canonical records / promotion / recovery | `storage/README.md` | `storage/` and product `persist.py` |
-| Viewer/API/UI | `viewer/README.md` | `viewer/api/`, `viewer/web/src/` |
-| Local data / optional export packages | `data/README.md` | layout and validation code named there |
-| Security and credential boundaries | `README.md` (Where results are stored), `viewer/README.md` (Viewer access), `.env.example` (credentials), `usdcraft/pipeline/provider/README.md` (Transport and security) | transport/worker implementation |
+| API-key runs and batches | `usdcraft/pipeline/provider/README.md` | `usdcraft/pipeline/provider/`, `usdcraft/pipeline/batch.py` |
+| SDK used in `model.py` | `sdk/README.md`, then the relevant `sdk/_docs/` | `sdk/_core/`, `sdk/_profiles.py` |
+| Check, compile and export | `usdcraft/compile/README.md` | `usdcraft/compile/` |
+| Records | `storage/README.md` | `storage/` |
+| Action tests | `usdcraft/simulation/README.md` | `usdcraft/simulation/eval/` |
+| Training annotations | `usdcraft/training/README.md` | `usdcraft/training/` |
+| Viewer | `viewer/README.md` | `viewer/api/`, `viewer/web/src/` |
 
-SDK runtime inventories are machine-owned by `sdk/_profiles.py`. Do not put repository, Storage,
-Viewer or release instructions into `sdk/_docs`, because those files are exposed to asset Authors.
-Do not treat ignored local outputs as current executable contracts.
-
-## Modifying this repository
-
-Cross-product and Author/Host boundary rules live in `docs/architecture.md`. Update the component
-document that owns a changed behavior, and keep repository, Storage, Viewer and release notes out
-of `sdk/_docs`.
+`sdk/_docs/` and `sdk/_examples/` are what the asset-writing agent reads: keep repository, storage
+and viewer instructions out of them, and update `sdk/_profiles.py` when adding or removing one.
+Update the document of any component whose behavior you change.
