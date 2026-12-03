@@ -9,6 +9,9 @@ Executable source and focused tests are the final authority. Component-local doc
 ownership and invariants. The root `README.md` is the user quickstart. Read only the documentation
 routed by the current task instead of loading every repository document.
 
+This checkout is **USDCraft v1** (branch `v1`). The current version, USDCraft v2, is on `main`; when
+the user asks for v2, tell them to switch with `git checkout main` instead of following this file.
+
 ## Product and role boundary
 
 USDCraft has three separate product directions:
@@ -63,7 +66,7 @@ Ubuntu, if Chromium reports missing system libraries, tell the user to run
 the Codex workflows are ready, and that the API workflows need `OPENAI_API_KEY` in `.env` (copied
 from `.env.example`). The user sets the key themselves: never ask for its value or write it.
 
-### Generation through the Provider (OpenAI or NVIDIA API) (`usdcraft generation`)
+### Generation through the Provider (API key) (`usdcraft generation`)
 
 `usdcraft generation` is the direct-execution Provider arm and the default entry point: it starts
 immediately with no preflight or fingerprint, runs one Author, and promotes one record. Use it only
@@ -101,7 +104,7 @@ An empty request is invalid. Inside a Codex task, inherit that root task's model
 effort; outside Codex, provide `--model` and `--reasoning` together. Do not create canonical records
 by hand. Both arms use one Author with candidate inspection and repair.
 
-### Reconstruction through the Provider (OpenAI or NVIDIA API) (`usdcraft reconstruction`)
+### Reconstruction through the Provider (API key) (`usdcraft reconstruction`)
 
 `usdcraft reconstruction` is the direct-execution Provider arm: it starts immediately with no
 preflight or fingerprint, runs one Author, and promotes one record. Use it only when the user
@@ -175,7 +178,7 @@ Read the smallest matching set before changing a component:
 | Shared Author pipeline / execution / tools | `usdcraft/pipeline/README.md` | `usdcraft/pipeline/`, `usdcraft/render/service.py` |
 | Shared Author-task blocks (physical-authoring policy, observation contract body) | docstrings of `usdcraft/pipeline/policy.py`, `usdcraft/pipeline/observation.py` | same files |
 | Generation / Codex arm | `usdcraft/generation/README.md` | `usdcraft/generation/` |
-| Provider (OpenAI or NVIDIA API) / Batch | `usdcraft/pipeline/provider/README.md` | `usdcraft/pipeline/provider/`, `usdcraft/pipeline/batch.py`, product `provider_batch.py` |
+| Provider (API key) / Batch | `usdcraft/pipeline/provider/README.md` | `usdcraft/pipeline/provider/`, `usdcraft/pipeline/batch.py`, product `provider_batch.py` |
 | Reconstruction | `usdcraft/reconstruction/README.md` | `usdcraft/reconstruction/` |
 | Reconstruction evidence / AXIAL | `usdcraft/reconstruction/EVIDENCE.md` | `prompt.py`, `axial.py`, `diagnostics.py` |
 | Public authoring SDK | `sdk/README.md`, then only relevant `sdk/_docs/**` | `sdk/_profiles.py`, `sdk/_core/` |

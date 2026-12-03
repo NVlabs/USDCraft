@@ -6,6 +6,9 @@
 
 </div>
 
+> **This branch is USDCraft v1.** The current version, USDCraft v2, is on
+> [`main`](https://github.com/NVlabs/USDCraft) ([project page](https://nvlabs.github.io/USDCraft/v2)).
+
 USDCraft builds simulator-ready articulated 3D assets with an AI agent. **Generation** creates a new
 asset from a text request and/or a reference image; **Reconstruction** rebuilds a real object from a
 scanned or generated mesh plus one photo of it. In both cases the agent writes the asset as a Python
@@ -45,9 +48,11 @@ reasoning effort as your Codex conversation; to use others, name them in your re
 
 ### 2. Setup
 
-From the repository root:
+Clone the `v1` branch, then set up from the repository root:
 
 ```bash
+git clone -b v1 https://github.com/NVlabs/USDCraft.git
+cd USDCraft
 uv sync
 uv run usdcraft setup
 ```
