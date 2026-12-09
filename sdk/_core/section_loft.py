@@ -324,7 +324,12 @@ def _repair_mesh_geometry(geometry: MeshGeometry) -> MeshGeometry:
     )
 
     with suppress(Exception):
-        repaired = _geometry_from_manifold(_manifold_from_geometry(repaired, name="geometry"))
+        # Lofted meshes are typically curved; skip planar face re-triangulation
+        # which runs expensive point-in-manifold probes and can introduce slivers.
+        repaired = _geometry_from_manifold(
+            _manifold_from_geometry(repaired, name="geometry"),
+            merge_planar_faces=False,
+        )
 
     return repaired
 
