@@ -19,6 +19,9 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
+import pytest
+
+import storage._flock as flock_mod
 import storage.record_locks as record_locks
 from storage.repo import StorageRepo
 
@@ -75,3 +78,17 @@ def test_record_lock_is_reentrant_within_one_thread(tmp_path: Path) -> None:
     with record_locks.record_lock(repo, record_id):
         entered.append("again")
     assert entered[-1] == "again"
+
+
+def test_flock_nonblocking_detects_exclusive_contention(tmp_path: Path) -> None:
+    lock_file = tmp_path / "advisory.lock"
+    with lock_file.open("a+b") as holder, lock_file.open("a+b") as probe:
+        flock_mod.flock(holder.fileno(), flock_mod.LOCK_EX)
+        try:
+            with pytest.raises(OSError):
+                flock_mod.flock(probe.fileno(), flock_mod.LOCK_EX | flock_mod.LOCK_NB)
+        finally:
+            flock_mod.flock(holder.fileno(), flock_mod.LOCK_UN)
+
+        flock_mod.flock(probe.fileno(), flock_mod.LOCK_EX | flock_mod.LOCK_NB)
+        flock_mod.flock(probe.fileno(), flock_mod.LOCK_UN)

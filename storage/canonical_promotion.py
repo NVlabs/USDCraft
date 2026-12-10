@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import shutil
 import uuid
 from collections.abc import Callable
@@ -24,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, ContextManager
 
+from storage import _flock as fcntl
 from storage.collections import CollectionStore
 from storage.identifiers import validate_record_id
 from storage.record_locks import record_lock
