@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import os
 import shutil
@@ -28,6 +29,8 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
+
+import numpy as np
 
 from sdk._core.assets import (
     AssetContextLike,
@@ -217,26 +220,41 @@ def _tessellate_cadquery_shape(
     return vertices, triangles
 
 
+def _nondegenerate_triangle_mask_np(verts: np.ndarray, tris: np.ndarray) -> np.ndarray:
+    if len(tris) == 0:
+        return np.zeros(0, dtype=bool)
+    keep = (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])
+    if not np.any(keep):
+        return keep
+    idx = np.flatnonzero(keep)
+    sub = tris[idx]
+    pa = verts[sub[:, 0]]
+    pb = verts[sub[:, 1]]
+    pc = verts[sub[:, 2]]
+    non_coincident = np.any(pa != pb, axis=1) & np.any(pb != pc, axis=1) & np.any(pa != pc, axis=1)
+    u = pb - pa
+    v = pc - pa
+    cross = np.cross(u, v)
+    area2 = np.einsum("ij,ij->i", cross, cross)
+    u2 = np.einsum("ij,ij->i", u, u)
+    v2 = np.einsum("ij,ij->i", v, v)
+    edge2 = np.maximum(np.maximum(u2, v2), 1e-300)
+    # relative test: a sliver thinner than ~1e-7 of its longest edge is numerically flat
+    keep[idx] = non_coincident & (area2 > (1e-14) * edge2 * edge2)
+    return keep
+
+
 def _drop_degenerate_triangles(
     vertices: list[Vec3], triangles: list[tuple[int, int, int]]
 ) -> list[tuple[int, int, int]]:
-    kept: list[tuple[int, int, int]] = []
-    for a, b, c in triangles:
-        if len({a, b, c}) != 3:
-            continue
-        pa, pb, pc = vertices[a], vertices[b], vertices[c]
-        if pa == pb or pb == pc or pa == pc:
-            continue
-        ux, uy, uz = (pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2])
-        vx, vy, vz = (pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2])
-        cross = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
-        area2 = cross[0] ** 2 + cross[1] ** 2 + cross[2] ** 2
-        edge2 = max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz, 1e-300)
-        # relative test: a sliver thinner than ~1e-7 of its longest edge is numerically flat
-        if area2 <= (1e-14) * edge2 * edge2:
-            continue
-        kept.append((a, b, c))
-    return kept
+    if not triangles:
+        return []
+    verts_np = np.asarray(vertices, dtype=np.float64)
+    tris_np = np.asarray(triangles, dtype=np.int64)
+    keep = _nondegenerate_triangle_mask_np(verts_np, tris_np)
+    if bool(keep.all()):
+        return list(triangles)
+    return list(itertools.compress(triangles, keep.tolist()))
 
 
 def tessellate_cadquery(
