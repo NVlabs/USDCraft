@@ -16,9 +16,9 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import shutil
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from storage import _flock as fcntl
 from storage.identifiers import validate_record_id
 from storage.materialization_mutations import (
     MaterializationReplacementRecoveryError,
@@ -599,6 +600,8 @@ def recover_pending_promotions(repo: StorageRepo) -> PromotionRecoveryResult:
                                 "canonical component ownership is missing or mixed"
                             )
                 if cleanup_candidate:
+                    if sys.platform == "win32":
+                        activity_lock.close()
                     _remove_tree(candidate)
                     cleaned.append(candidate.name)
             except (OSError, ValueError) as exc:

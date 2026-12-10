@@ -16,12 +16,12 @@
 
 from __future__ import annotations
 
-import fcntl
 import threading
 import weakref
 from contextlib import contextmanager
 from typing import Iterator
 
+from storage import _flock as fcntl
 from storage.identifiers import validate_record_id
 from storage.repo import StorageRepo
 

@@ -16,11 +16,11 @@
 
 from __future__ import annotations
 
-import fcntl
 import threading
 from pathlib import Path
 from typing import Literal
 
+from storage import _flock as fcntl
 from storage.collections import CollectionStore
 from storage.record_mutations import (
     PROMOTION_ACTIVITY_LOCK,
