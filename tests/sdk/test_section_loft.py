@@ -20,7 +20,12 @@
 
 from __future__ import annotations
 
+import math
+
+import pytest
+
 import sdk
+import sdk._core.section_loft as section_loft_mod
 
 
 def test_section_loft_builds_simple_tapered_solid() -> None:
@@ -161,3 +166,32 @@ def test_section_loft_supports_spine_alias_and_symmetry() -> None:
     xs = [v[0] for v in geom.vertices]
     assert min(xs) < -0.019
     assert max(xs) > 0.019
+
+
+def test_section_loft_repair_disables_planar_face_merging(monkeypatch: pytest.MonkeyPatch) -> None:
+    observed_flags: list[bool] = []
+    real_from_manifold = section_loft_mod._geometry_from_manifold
+
+    def _spy(manifold, *, merge_planar_faces: bool = True):
+        observed_flags.append(merge_planar_faces)
+        return real_from_manifold(manifold, merge_planar_faces=merge_planar_faces)
+
+    monkeypatch.setattr(section_loft_mod, "_geometry_from_manifold", _spy)
+
+    rings = []
+    for z, rx, ry in [(0.0, 0.03, 0.02), (0.04, 0.04, 0.025), (0.08, 0.02, 0.015)]:
+        rings.append(
+            [
+                (rx * math.cos(2 * math.pi * i / 16), ry * math.sin(2 * math.pi * i / 16), z)
+                for i in range(16)
+            ]
+        )
+
+    geom = sdk.section_loft(rings)
+
+    assert observed_flags == [False]
+    assert len(geom.vertices) > 0
+    assert len(geom.faces) > 0
+    zs = [v[2] for v in geom.vertices]
+    assert min(zs) <= 0.001
+    assert max(zs) >= 0.079
