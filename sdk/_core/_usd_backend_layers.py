@@ -553,6 +553,14 @@ def _author_newton_mjc_layer(
                     Sdf.ValueTypeNames.Double,
                     friction,
                 )
+                # Newton's add_usd reads only newton:* joint attributes unless the caller passes
+                # SchemaResolverMjc, so mirror the value natively for the default loader.
+                _create_uniform_attribute(
+                    prim,
+                    "newton:friction",
+                    Sdf.ValueTypeNames.Float,
+                    friction,
+                )
             if friction_mapping is not None:
                 prim.SetCustomDataByKey(
                     "usdcraft:newtonFrictionMapping",
@@ -564,6 +572,14 @@ def _author_newton_mjc_layer(
                     "mjc:damping",
                     Sdf.ValueTypeNames.Double,
                     passive_damping,
+                )
+                # newton:damping follows USD's per-degree convention for angular DOFs, while
+                # mjc:damping is per radian; Newton converts it back to the same SI value.
+                _create_uniform_attribute(
+                    prim,
+                    "newton:damping",
+                    Sdf.ValueTypeNames.Float,
+                    passive_damping * (math.pi / 180.0) if angular else passive_damping,
                 )
                 prim.SetCustomDataByKey(
                     "usdcraft:newtonPassiveDamping",
