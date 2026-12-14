@@ -304,6 +304,11 @@ def test_usd_export_maps_effort_friction_and_passive_damping_to_newton(
     newton_joint = newton.GetPrimAtPath("/Asset/Joints/door_hinge")
     assert newton_joint.GetAttribute("mjc:frictionloss").Get() == pytest.approx(2.5)
     assert newton_joint.GetAttribute("mjc:damping").Get() == pytest.approx(1.02)
+    # Native copies for Newton's default add_usd; angular damping is per degree there.
+    assert newton_joint.GetAttribute("newton:friction").Get() == pytest.approx(2.5)
+    assert newton_joint.GetAttribute("newton:damping").Get() == pytest.approx(
+        1.02 * math.pi / 180.0
+    )
     assert not newton_joint.GetAttribute("mjc:solreffriction")
     assert not newton_joint.GetAttribute("mjc:solimpfriction")
     assert newton_joint.GetCustomDataByKey("usdcraft:newtonFrictionMapping") == {
@@ -1981,6 +1986,9 @@ def test_usd_export_rotated_prismatic_joint_frames_are_consistent(tmp_path: Path
     assert not newton_joint.HasAPI(UsdPhysics.DriveAPI, UsdPhysics.Tokens.linear)
     assert newton_joint.GetAttribute("mjc:frictionloss").Get() == pytest.approx(6.0)
     assert newton_joint.GetAttribute("mjc:damping").Get() == pytest.approx(8.0)
+    # A prismatic joint has no angular unit conversion.
+    assert newton_joint.GetAttribute("newton:friction").Get() == pytest.approx(6.0)
+    assert newton_joint.GetAttribute("newton:damping").Get() == pytest.approx(8.0)
     assert not newton.GetPrimAtPath("/Asset/Physics/slide_actuator")
     assert any("mjc:frictionloss" in note and note.endswith("(6/4.5)") for note in result.notes)
 
