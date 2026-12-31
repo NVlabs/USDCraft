@@ -3,7 +3,7 @@
 .env.*
 !.env.example
 .venv/
-# The default Isaac Sim / Isaac Lab environment of the action tests (see AGENTS.md).
+# The default Isaac Sim / Isaac Lab environment of the action tests.
 usdcraft-isaac-env/
 __pycache__/
 *.py[cod]
@@ -31,3 +31,10 @@ viewer/web/test-results/
 *.usdz
 # Golden inputs that tests and the data engine read.
 !tests/golden/training/features/*.usda
+
+/llama.cpp/
+/models/
+/run/
+/harness/PyRUA-Lean/
+/harness/env/
+/harness/runs/

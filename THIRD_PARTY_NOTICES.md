@@ -1,5 +1,51 @@
 # Third-party notices
 
+## llama.cpp
+
+[llama.cpp b13604](https://github.com/ggml-org/llama.cpp/tree/b13604) is licensed under the [MIT License](https://github.com/ggml-org/llama.cpp/blob/b13604/LICENSE).
+`tools/moe-cache.patch` modifies `src/llama-moe-cache.cpp` to control GPU placement and pinned host memory. The following notice applies to the upstream code in the patch.
+
+```text
+MIT License
+
+Copyright (c) 2023-2026 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## PyRUA-Lean, RoboTwin and SAM3
+
+`harness/setup.sh` downloads them, and each keeps its own license:
+[PyRUA-Lean](https://github.com/DAGroup-PKU/PyRUA-Lean) (Apache License 2.0), [RoboTwin](https://github.com/RoboTwin-Platform/RoboTwin) (MIT License) and
+[SAM3](https://github.com/facebookresearch/sam3) (SAM License).
+
+`harness/worker.py` adapts the code-cell handling of PyRUA-Lean (Copyright 2026 PyRUA-Lean Contributors, Apache License 2.0) to a separate process.
+
+## DeepSeek V4.1 Flash 1214
+
+[DeepSeek](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214/blob/1589ebaad349c28fa53ee02584ff0b48c1728522/LICENSE) licenses the model under MIT. See the [original copyright and license](licenses/DeepSeek-MIT.txt).
+The [Unsloth GGUF release](https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/tree/d84dcdef7b153330554f89c54070152486b12b8f) also lists MIT. Weights are downloaded separately. WoI-RUA prunes routed experts locally. Include the DeepSeek copyright and permission notice when redistributing the weights or substantial portions of them.
+
+---
+
+## USDCraft
+
 USDCraft is licensed under the Apache License, Version 2.0 ([`LICENSE`](LICENSE)). This document
 lists the third-party material it incorporates or depends on, with each component's resolved
 version, license, copyright holder and the location of its license text. [`NOTICE`](NOTICE) carries

@@ -1,76 +1,98 @@
-<div align="center">
+# WoI-RUA
 
-<p>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/usdcraft-wordmark-dark.svg">
-  <img src="docs/images/usdcraft-wordmark-light.svg" alt="USDCraft" width="420">
-</picture>
-</p>
+Code for [**The Weight of Intelligence: How Many Experts Does a Robot Need?**](https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf) · [Project website](https://nvlabs.github.io/USDCraft/woi-rua/)
 
-<p>We are the <strong>USDCraft team</strong>. We focus on data generation, simulation, and robotics.</p>
+Download DeepSeek V4.1 Flash 1214, prune it using the [provided expert list](tools/experts_keep128.json), then use the [harness](harness/README.md) to evaluate the pruned model in RoboTwin. Pruning keeps **128 of 384 routed experts per layer** without retraining. The router selects six per token.
 
-</div>
+The example runs one `click_bell` episode in `demo_randomized` with scene seed `100006`. Use it to try the model on a robot task.
 
-## News
+## 1. Download and start DeepSeek
 
-- **Dec 2026** · With [**WoI-RUA**](#woi-series), we keep just **one-third** of DeepSeek V4.1 Flash’s experts and run the 1-bit model locally on a **single RTX 5090**, while its RoboTwin success rate drops by only **1.6 percentage points**.
-- **Dec 2026** · [**USDCraft v2**](https://github.com/NVlabs/USDCraft/tree/v2) adds cloth, soft solids, inflatables, cables, and liquids, along with PhysX action tests.
-- **Oct 2026** · [**USDCraft v1**](https://github.com/NVlabs/USDCraft/tree/v1) uses AI to generate and reconstruct articulated objects as Python programs.
+The [model tools](tools/) use Python 3.10+, Bash, Git, g++, curl, patch, tar, sha256sum and a driver compatible with CUDA 12.8 on Linux x86-64. Allow 305 GB free on NVMe for preparation, in addition to the build. The download is about 252 GB. If you already have a vision model with an OpenAI-compatible tool-calling API, go to step 2 and [configure your endpoint](harness/README.md#run).
 
-## Releases
+**Terminal 1 · Model server.** The example uses GPU 0 for DeepSeek and GPU 1 for simulation. With a single GPU, run the simulator on a second machine as described in step 2. Start each terminal in the repository root.
 
-### USDCraft Series
+```bash
+git clone --branch woi-rua --single-branch https://github.com/NVlabs/USDCraft.git
+cd USDCraft
+./tools/setup.sh             # Install llama.cpp and build the cache plugin
+python3 tools/download.py    # Download and verify the original GGUF files
+python3 tools/prune.py       # Keep 128 experts per layer and verify the output
+python3 tools/serve.py --gpu 0
+```
 
-<a href="https://nvlabs.github.io/USDCraft/v2/">
-  <img src="docs/images/usdcraft-v2.png" align="left" width="410" alt="USDCraft v2 examples of cloth, soft objects, cables, and liquids in simulation">
-</a>
+The download resumes interrupted transfers of the [Unsloth weights](https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF) in `models/original/`. Pruning runs offline with the [expert list](tools/experts_keep128.json) and writes to `models/keep128/`. **To restart the server, run only the last command.**
 
-<p><strong>USDCraft v2</strong> &nbsp; <code>arXiv&nbsp;2026</code><br>
-<a href="https://arxiv.org/abs/2612.03411"><strong>Self-Improving Physics-Typed Programmatic Modeling of Everyday Objects for Simulation</strong></a></p>
-<p>
-  <a href="https://nvlabs.github.io/USDCraft/v2/"><strong>Website</strong></a> ·
-  <a href="https://arxiv.org/abs/2612.03411"><strong>Paper</strong></a> ·
-  <a href="https://github.com/NVlabs/USDCraft/tree/v2"><strong>Code</strong></a> ·
-  <a href="https://huggingface.co/datasets/nvidia/USDCraft-Daily-10K"><strong>Dataset</strong></a> ·
-  <a href="https://github.com/NVlabs/USDCraft/blob/v2/README.md#citation"><strong>Cite</strong></a>
-</p>
-<p>A coding agent builds 3D models and tests how a shirt folds or a toy deforms under pressure.</p>
+Already have the original files? Skip the download and run `python3 tools/prune.py --source /path/to/gguf`. Keep shard 5 and the vision projector in place. The pruned directory links to them. For an existing pruned model, skip both download and pruning. Use `python3 tools/serve.py --model /path/to/pruned`.
 
-<br clear="both">
+The server uses the model ID `deepseek-v4.1-flash-1214-keep128`. It listens on `http://127.0.0.1:8080/v1`. When the model is loaded, `curl http://127.0.0.1:8080/health` prints `{"status":"ok"}`.
 
-<a href="https://nvlabs.github.io/USDCraft/v1/">
-  <img src="docs/images/usdcraft-v1.png" align="left" width="410" alt="Articulated 3D objects generated and reconstructed with USDCraft v1">
-</a>
+### Memory observed during inference
 
-<p><strong>USDCraft v1</strong> &nbsp; <code>ICLR&nbsp;2027</code><br>
-<a href="https://arxiv.org/abs/2610.11322"><strong>Geometrically Grounded Programmatic Modeling of Articulated 3D Assets for Simulation</strong></a></p>
-<p>
-  <a href="https://nvlabs.github.io/USDCraft/v1/"><strong>Website</strong></a> ·
-  <a href="https://arxiv.org/abs/2610.11322"><strong>Paper</strong></a> ·
-  <a href="https://github.com/NVlabs/USDCraft/tree/v1"><strong>Code</strong></a> ·
-  <a href="https://huggingface.co/datasets/nvidia/USDCraft-10K"><strong>Dataset</strong></a> ·
-  <a href="https://github.com/NVlabs/USDCraft/blob/v1/README.md#citation"><strong>Cite</strong></a>
-</p>
-<p>An AI agent models the geometry and joints of objects such as cabinets and excavators.</p>
+| GPU | Peak sampled VRAM | Host memory |
+|---|---:|---|
+| RTX 5090 (32 GB) | 29.8 GiB | 46.6 GiB peak server RSS on a 64 GB host |
+| RTX PRO 6000 (96 GB) | 50.4 GiB | 103 GiB shared embedding table (file size). Total process RSS was not recorded. |
 
-<br clear="both">
+These are observations from three recorded episodes with one inference slot. The 5090 used the default expert cache. The PRO 6000 research run kept all retained experts on the GPU and shared the embedding table in host RAM. The launcher above targets the 5090.
 
-### WoI Series
+## 2. Install the RoboTwin environment
 
-<a href="https://nvlabs.github.io/USDCraft/woi-rua/">
-  <img src="docs/images/woi-rua.png" align="left" width="410" alt="In DeepSeek V4.1 Flash, 128 of 384 experts account for 85.8% of expert selections during robot tasks">
-</a>
+Use an isolated Linux account or container with Conda, Python 3.11, Git and an NVIDIA GPU with Vulkan. The SAM3 installer specifies NVIDIA driver 570 or newer. Allow about 45 GB of disk for the simulator environment. The [harness](harness/README.md#install) needs Bubblewrap 0.8+, user namespaces and a system Python with venv support to isolate model-generated code.
 
-<p><a href="https://github.com/NVlabs/USDCraft/tree/woi-rua" title="WoI-RUA code"><strong>WoI-RUA</strong></a> &nbsp; <code>Technical&nbsp;Report&nbsp;2026</code><br>
-<a href="https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf"><strong>The Weight of Intelligence:<br>How Many Experts Does a Robot Need?</strong></a></p>
-<p>
-  <a href="https://nvlabs.github.io/USDCraft/woi-rua/"><strong>Website</strong></a> ·
-  <a href="https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf"><strong>Paper</strong></a>
-</p>
-<p>We found that all six MoE models could control robots with half their experts or fewer, without retraining.</p>
+Obtain access to [SAM3](https://huggingface.co/facebook/sam3) and authenticate with Hugging Face, or set `SAM3_CHECKPOINT_PATH` to an existing `sam3.pt`. Run the installer once:
 
-<br clear="both">
+```bash
+./harness/setup.sh --gpu 1
+```
 
----
+The installer pins PyRUA-Lean, creates a SAM3 virtual environment and installs RoboTwin in the `pyrua-robotwin` Conda environment. It reuses that environment if it exists. Here `--gpu 1` selects the GPU for the SAM3 installation check. Use `--gpu none` to skip that check.
 
-[Contributing](CONTRIBUTING.md) · [Apache 2.0 license](LICENSE) · [Notices](NOTICE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+SAM3 and RoboTwin need about 10 GB of VRAM. The commands in step 3 run them on GPU 1 of the same machine. To run them on another machine, clone this repository there and use `--gpu 0` for installation and both commands in step 3. Forward the model API to that machine and keep this running:
+
+```bash
+ssh -N -L 8080:127.0.0.1:8080 USER@MODEL_HOST
+```
+
+## 3. Evaluate one RoboTwin episode
+
+**Terminal 2 · SAM3.** Leave the service running.
+
+```bash
+cd harness
+source env/sam3/pyrua-sam3.env
+python -m pyrualean.hosts.sam3_service --port 8455 --gpu 1
+```
+
+**Terminal 3 · RoboTwin.** Once both services are ready, run the same task and seed.
+
+```bash
+cd harness
+source env/pyrua-robotwin.env
+python run_episode.py --task click_bell --seed 100006 --gpu 1 --url http://127.0.0.1:8080/v1
+```
+
+Check `solved` in the final JSON for the task result. `records` points to the run directory under `harness/runs/` with the conversation, images and generated code. Change `--task` and `--seed` to run another valid scene. The seed selects the scene only. Model replies can vary.
+
+## Acknowledgements
+
+Our harness adapts [PyRUA-Lean](https://github.com/DAGroup-PKU/PyRUA-Lean) ([paper](https://arxiv.org/abs/2610.01939)). We thank the authors of [RoboTwin](https://github.com/RoboTwin-Platform/RoboTwin), [SAM3](https://github.com/facebookresearch/sam3), [llama.cpp](https://github.com/ggml-org/llama.cpp) and Unsloth.
+
+## Citation
+
+If you use this repository in your research, please cite our paper:
+
+```bibtex
+@misc{woirua2026,
+  title        = {The Weight of Intelligence: How Many Experts Does a Robot Need?},
+  author       = {Yang, Zaijia and Zhang, Chuanrui and Liu, Dikai and Shi, Lu and
+                  Zhang, Ruihua and Wang, Duomin and Wang, Ziwei},
+  year         = {2026},
+  howpublished = {\url{https://github.com/NVlabs/USDCraft/tree/woi-rua}},
+  note         = {Technical report}
+}
+```
+
+## License
+
+The original code and documentation in this repository use [Apache 2.0](LICENSE). DeepSeek V4.1 Flash 1214 uses the [MIT License](licenses/DeepSeek-MIT.txt). See [third-party notices](THIRD_PARTY_NOTICES.md) for upstream terms.
