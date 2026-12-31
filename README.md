@@ -65,7 +65,8 @@
 <a href="https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf"><strong>The Weight of Intelligence:<br>How Many Experts Does a Robot Need?</strong></a></p>
 <p>
   <a href="https://nvlabs.github.io/USDCraft/woi-rua/"><strong>Website</strong></a> ·
-  <a href="https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf"><strong>Paper</strong></a>
+  <a href="https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf"><strong>Paper</strong></a> ·
+  <a href="https://github.com/NVlabs/USDCraft/tree/woi-rua"><strong>Code</strong></a>
 </p>
 <p>We found that all six MoE models could control robots with half their experts or fewer, without retraining.</p>
 
