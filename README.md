@@ -13,7 +13,7 @@
 
 ## News
 
-- **Dec 2026** · With [**WoI-RUA**](#woi-series), we keep just **one-third** of DeepSeek V4.1 Flash’s experts and run the 1-bit model locally on a **single RTX 5090**, while its RoboTwin success rate drops by only **1.6 percentage points**.
+- **Dec 2026** · With [**WoI-RUA**](https://nvlabs.github.io/USDCraft/woi-rua/), we keep just **one-third** of DeepSeek V4.1 Flash’s experts and run the 1-bit model locally on a **single RTX 5090**, while its RoboTwin success rate drops by only **1.6 percentage points**.
 - **Dec 2026** · [**USDCraft v2**](https://github.com/NVlabs/USDCraft/tree/v2) adds cloth, soft solids, inflatables, cables, and liquids, along with PhysX action tests.
 - **Oct 2026** · [**USDCraft v1**](https://github.com/NVlabs/USDCraft/tree/v1) uses AI to generate and reconstruct articulated objects as Python programs.
 
