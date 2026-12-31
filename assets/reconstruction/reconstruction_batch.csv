@@ -1,3 +1,0 @@
-row_id,source_path,image_path,label,mesh_cleanup
-egg_carton,egg_carton/mesh.glb,egg_carton/photo.jpg,Egg carton,
-burger_bun,burger_bun/mesh.glb,burger_bun/photo.jpg,Burger bun,
