@@ -1,0 +1,380 @@
+--- a/src/llama-moe-cache.cpp
++++ b/src/llama-moe-cache.cpp
+@@ -43,6 +43,63 @@
+ #include <windows.h>
+ #include <io.h>
+ #endif
++
++// WoI-RUA: initial GPU expert placement (MOE_PLACE) and cache counters.
++#include <cstdio>
++#include <cstdlib>
++#include <fcntl.h>
++#include <fstream>
++#include <sstream>
++#include <string>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <vector>
++
++namespace moe_place {
++constexpr int LAYERS = 40, COLUMNS = 8;
++enum { ONE_CALLS, ONE_CHOICES, ONE_CPU, SOME_CALLS, SOME_CHOICES, SOME_CPU, BIG_CARD, BIG_COPIED };
++
++inline const std::vector<std::vector<int32_t>> & lists() {
++    static const std::vector<std::vector<int32_t>> all = [] {
++        const char * path = std::getenv("MOE_PLACE");
++        std::ifstream f(path ? path : "");
++        std::vector<std::vector<int32_t>> out;
++        std::string line;
++        while (std::getline(f, line)) {
++            std::istringstream s(line);
++            std::vector<int32_t> row;
++            std::vector<bool> seen(128);
++            for (int32_t e; s >> e; ) {
++                if (e < 0 || e >= 128 || seen[e]) GGML_ABORT("MOE_PLACE: layer %zu, MOE %d", out.size(), e);
++                seen[e] = true;
++                row.push_back(e);
++            }
++            if (row.size() < 6 || !s.eof()) GGML_ABORT("MOE_PLACE: layer %zu", out.size());
++            out.push_back(row);
++        }
++        if (out.size() != LAYERS) GGML_ABORT("MOE_PLACE: %zu layers", out.size());
++        return out;
++    }();
++    return all;
++}
++
++inline uint64_t * count(int32_t il) {
++    static uint64_t * p = [] {
++        const char * path = std::getenv("MOE_COUNT");
++        const size_t size = sizeof(uint64_t)*LAYERS*COLUMNS;
++        const int fd = path ? open(path, O_RDWR | O_CLOEXEC) : -1;
++        struct stat st;
++        if (fd < 0 || fstat(fd, &st) || size_t(st.st_size) != size) GGML_ABORT("MOE_COUNT");
++        void * m = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++        if (m == MAP_FAILED) GGML_ABORT("MOE_COUNT");
++        close(fd);
++        return static_cast<uint64_t *>(m);
++    }();
++    return p + il*COLUMNS;
++}
++}
++
+
+ namespace {
+
+@@ -328,6 +385,16 @@
+                 i++;
+             }
+             misses.erase(misses.begin(), misses.begin() + n_keep);
++        }
++        if (n_zero > 0 && !misses.empty()) {
++            GGML_ABORT("layer %d: %zu MOE are left without an empty slot (%d) or without the CPU", il, misses.size(), n_zero);
++        }
++        {
++            uint64_t * c = moe_place::count(il);
++            uint64_t n_card = 0;
++            for (size_t i = 0; i < n_ids; ++i) n_card += slots[ids[i]] < n_slots;
++            const int at = n_tokens == 1 ? moe_place::ONE_CALLS : moe_place::SOME_CALLS;
++            c[at] += 1; c[at + 1] += n_ids; c[at + 2] += n_ids - n_card;
+         }
+
+         // fill the misses in expert order: victim() takes unused slots, and slots filled by one plan(), in list order,
+@@ -1005,8 +1072,97 @@
+ };
+
+ }
++
++
++// WoI-RUA: pin selected experts in host memory (MOE_LOCK).
++struct moe_own {
++    static constexpr size_t EXTRA = 512; // Trailing bytes copied by sched_copy_experts.
++    struct part { const uint8_t * src; size_t offs, size; };
++    struct tensor { ggml_backend_buffer_ptr buf; std::vector<const uint8_t *> at; };
++    std::unordered_map<const ggml_tensor *, tensor> all;
++    size_t bytes = 0;
++    uint64_t from_here = 0, from_file = 0, one_here = 0, one_file = 0;
++
++    static std::vector<std::vector<int32_t>> lists() {
++        std::ifstream f(std::getenv("MOE_LOCK") ? std::getenv("MOE_LOCK") : "");
++        std::vector<std::vector<int32_t>> out;
++        for (std::string line; std::getline(f, line); ) {
++            std::istringstream s(line);
++            out.emplace_back();
++            for (int32_t e; s >> e; ) out.back().push_back(e);
++        }
++        if (out.size() != moe_place::LAYERS) GGML_ABORT("MOE_LOCK: %zu layers", out.size());
++        return out;
++    }
++
++    void add(const ggml_tensor * w, const std::vector<int32_t> & moe, ggml_backend_buffer_type_t buft) {
++        if (moe.empty()) return;
++        const size_t size = w->nb[2], step = GGML_PAD(size + EXTRA, 4096), total = ggml_nbytes(w);
++        tensor & t = all[w];
++        t.buf.reset(ggml_backend_buft_alloc_buffer(buft, step*moe.size()));
++        // Reject fallback to pageable memory when pinning fails.
++        if (!t.buf || ggml_backend_buffer_get_type(t.buf.get()) != buft) GGML_ABORT("MOE_LOCK: no locked memory after %zu bytes", bytes);
++        uint8_t * base = (uint8_t *) ggml_backend_buffer_get_base(t.buf.get());
++        t.at.assign(w->ne[2], nullptr);
++        for (size_t i = 0; i < moe.size(); ++i) {
++            const int32_t e = moe[i];
++            GGML_ASSERT(e >= 0 && e < w->ne[2] && t.at[e] == nullptr);
++            const size_t n = std::min(size + EXTRA, total - e*size);
++            memcpy(base + i*step, (const uint8_t *) w->data + e*size, n);
++            t.at[e] = base + i*step;
++        }
++        bytes += step*moe.size();
++    }
++
++    // Request eviction of file pages for pinned experts only.
++    void give_back_locked(const ggml_tensor * w) const {
++        const auto & t = all.find(w);
++        if (t == all.end()) return;
++        for (int64_t e = 0; e < w->ne[2]; ++e) if (t->second.at[e]) {
++            const uintptr_t p = (uintptr_t) w->data + e*w->nb[2], a = (p + 4095)/4096*4096, z = (p + w->nb[2])/4096*4096;
++            if (z > a) madvise((void *) a, z - a, 21); // MADV_PAGEOUT
++        }
++    }
++
++    // Request eviction of the file-backed pages for this tensor.
++    static void give_back(const ggml_tensor * w) {
++        const uintptr_t a = ((uintptr_t) w->data + 4095)/4096*4096, z = ((uintptr_t) w->data + ggml_nbytes(w))/4096*4096;
++        if (z > a) madvise((void *) a, z - a, 21); // MADV_PAGEOUT
++    }
++
++    const uint8_t * at(const ggml_tensor * w, int64_t e) const {
++        const auto it = all.find(w);
++        return it == all.end() ? nullptr : it->second.at[e];
++    }
++
++    // Split the byte range by expert, preferring pinned copies when available.
++    void split(const ggml_tensor * w, size_t offset, size_t size, std::vector<part> & out) {
++        const size_t one = w->nb[2];
++        GGML_ASSERT(offset % one == 0 && size > 0 && size % one <= EXTRA && offset + size <= ggml_nbytes(w));
++        // A GPU cache hit can leave only the trailing bytes to copy.
++        const size_t n = std::max<size_t>(1, size/one);
++        for (size_t i = 0; i < n; ++i) {
++            const size_t o = offset + i*one, s = i + 1 == n ? size - i*one : one;
++            const uint8_t * p = at(w, o/one);
++            (p ? from_here : from_file)++;
++            out.push_back({ p ? p : (const uint8_t *) w->data + o, o, s });
++        }
++    }
++
++    void log(const char * what) const {
++        if (FILE * f = std::getenv("MOE_LOCK_LOG") ? std::fopen(std::getenv("MOE_LOCK_LOG"), "a") : nullptr) {
++            std::fprintf(f, "%s bytes %zu tensors %zu copies_from_locked %llu copies_from_file %llu for_one_token %llu %llu\n", what, bytes, all.size(), (unsigned long long) from_here, (unsigned long long) from_file, (unsigned long long) one_here, (unsigned long long) one_file);
++            std::fclose(f);
++        }
++    }
++};
++
+
+ struct llama_moe_cache::impl {
++    moe_own own;
++    struct own_copy { ggml_tensor * dst; moe_own::part part; };
++    std::vector<own_copy> own_copies;
++    std::vector<moe_own::part> own_parts;
+     // the group that a device caches in its compute buffer
+     struct borrowed {
+         int32_t ig = -1; // -1 if none
+@@ -1098,7 +1254,7 @@
+         size_t bytes  = 0;
+     };
+
+-    static constexpr int64_t max_batch = 32;
++    static constexpr int64_t max_batch = 31;
+
+     // tokens per ubatch that look up and fill the cache within the graph (see build_lookup)
+     static constexpr int64_t max_in_graph = 8;
+@@ -1334,7 +1490,8 @@
+
+         // with misses on the CPU, the n_zero slots after the cached ones stay zero: the device computes these misses as zero
+         // one extra slot at the end, CUDA MMQ can read past the last expert
+-        n_zero = cpu_share > 0.0f ? std::min<int32_t>(n_expert_used, 64) : 0;
++        GGML_ASSERT(this->cpu_share == 0.0f);
++        n_zero = 0;
+         auto alloc_size = [&](const group & g, int32_t n_slots) {
+             const size_t alignment = ggml_backend_buft_get_alignment(devices[g.id].buft);
+             size_t res = 0;
+@@ -1405,6 +1562,9 @@
+             while (g.n_slots < max_slots && alloc_size(g, g.n_slots + 1) <= budget) {
+                 g.n_slots++;
+             }
++            GGML_ASSERT(n_expert == 128 && g.host);
++            g.n_slots = 0;
++            for (int32_t il : g.layers) g.n_slots += moe_place::lists().at(il).size();
+             if (g.n_slots < n_expert_used) {
+                 if (!g.host) {
+                     throw std::runtime_error("MoE cache budget is too small for the experts that are not in host memory");
+@@ -1565,6 +1725,20 @@
+
+         if (!no_alloc) {
+             const auto mappings = model.get_mappings();
++            {
++                const auto lists = moe_own::lists();
++                for (const group & g : groups) {
++                    ggml_backend_buffer_type_t buft = ggml_backend_dev_host_buffer_type(ggml_backend_get_device(devices[g.id].backend));
++                    GGML_ASSERT(buft != nullptr && g.host);
++                    for (int32_t il : g.layers) {
++                        for (const ggml_tensor * w : layers[il].experts) {
++                            own.add(w, lists.at(il), buft);
++                            own.give_back_locked(w);
++                        }
++                    }
++                }
++                own.log("loaded");
++            }
+
+             // pin the mmap'd host experts that fit in the pin budget so their uploads use fast DMA
+             std::map<ggml_backend_reg_t, std::vector<const ggml_tensor *>> reg_experts;
+@@ -1723,6 +1897,7 @@
+             hp.threadpool_free(hp.threadpool);
+         }
+         log_stats();
++        own.log("end");
+         if (trace != nullptr) {
+             fclose(trace);
+         }
+@@ -2426,6 +2601,7 @@
+         const int32_t pil = layers[b.il].phys_il >= 0 ? layers[b.il].phys_il : b.il;
+         const int32_t * slots = g.lru.slot_map[pil];
+         if (slots == nullptr || slots[e] >= g.n_slots) {
++            moe_place::count(b.il)[moe_place::BIG_COPIED] += 1;
+             return 0;
+         }
+         int64_t n = 1;
+@@ -2442,6 +2618,7 @@
+         ggml_backend_tensor_copy_async(backend, backend, src_view, dst_view);
+
+         stats_copy.hits  += n;
++        moe_place::count(b.il)[moe_place::BIG_CARD] += n;
+         stats_copy.bytes += ggml_nbytes(src_view);
+
+         return n;
+@@ -2533,13 +2710,13 @@
+             const bool use_reader    = reader && !pins.has(w);
+             for (size_t i = 0; i < fills.size();) {
+                 size_t n = 1;
+-                while (i + n < fills.size() && fills[i + n].expert == fills[i].expert + (int32_t) n && fills[i + n].slot == fills[i].slot + (int32_t) n) {
+-                    n++;
+-                }
+                 if (!g.host) {
+                     read_upload(w, fills[i].expert*expert_size, bank, fills[i].slot*expert_size, n*expert_size);
+                 } else {
+-                    const uint8_t * src = (const uint8_t *) w->data + fills[i].expert*expert_size;
++                    const uint8_t * locked = own.at(w, fills[i].expert);
++                    (locked ? own.from_here : own.from_file)++;
++                    (locked ? own.one_here : own.one_file)++;
++                    const uint8_t * src = locked ? locked : (const uint8_t *) w->data + fills[i].expert*expert_size;
+                     if (use_reader) {
+                         uploads.push_back({ bank, fills[i].slot*expert_size, src, n*expert_size });
+                     } else {
+@@ -2592,6 +2769,7 @@
+     // with a limit, all chunks are reallocated when one grows, and some backends give all buffers the same address, so borrow_prepare would not see that the banks are lost
+     std::vector<ggml_backend_t> borrow_backends() const {
+         std::vector<ggml_backend_t> res;
++        return res;
+         for (size_t id = 0; id < devices.size(); ++id) {
+             if (std::none_of(groups.begin(), groups.end(), [&](const group & g) { return g.id == (int32_t) id && g.host && g.n_slots > 0; })) {
+                 continue;
+@@ -2879,48 +3057,40 @@
+         const int32_t n_expert = g.ref[0]->ne[2];
+         size_t group_bytes = 0;
+         int32_t slot = 0;
++        (void) n_expert;
++        FILE * dump = std::getenv("MOE_DUMP") ? std::fopen(std::getenv("MOE_DUMP"), "a") : nullptr;
++        GGML_ASSERT(dump != nullptr && !reader);
+         for (int32_t il : g.layers) {
+-            if (slot >= g.n_slots) {
+-                break;
+-            }
+             layer & l = layers[il];
+-            const int32_t count = std::min<int32_t>(n_expert, g.n_slots - slot);
+-            for (size_t ip = 0; ip < l.experts.size(); ++ip) {
+-                const ggml_tensor * w    = l.experts[ip];
+-                ggml_tensor       * bank = g.banks[ip];
+-                const size_t expert_size = w->nb[2];
+-                const bool use_reader = reader && !pins.has(w);
+-                if (!g.host) {
+-                    read_upload(w, 0, bank, (size_t) slot*expert_size, (size_t) count*expert_size);
+-                } else if (use_reader) {
+-                    uploads.push_back({ bank, (size_t) slot*expert_size, (const uint8_t *) w->data, (size_t) count*expert_size });
+-                    reader->upload(backend, uploads);
+-                    uploads.clear();
+-                } else {
+-                    ggml_backend_tensor_set_async(backend, bank, w->data, (size_t) slot*expert_size, (size_t) count*expert_size);
++            for (int32_t e : moe_place::lists().at(il)) {
++                GGML_ASSERT(slot < g.n_slots);
++                for (size_t ip = 0; ip < l.experts.size(); ++ip) {
++                    const ggml_tensor * w = l.experts[ip];
++                    const size_t size = w->nb[2];
++                    GGML_ASSERT(g.scale_banks[ip][0] == nullptr && g.scale_banks[ip][1] == nullptr);
++                    ggml_backend_tensor_set_async(backend, g.banks[ip], own.at(w, e) ? own.at(w, e) : (const uint8_t *) w->data + e*size, (size_t) slot*size, size);
++                    group_bytes += size;
+                 }
+-                group_bytes += (size_t) count*expert_size;
+-                for (int k = 0; k < LLAMA_MOE_CACHE_SCALE_COUNT; ++k) {
+-                    if (ggml_tensor * scale_bank = g.scale_banks[ip][k]) {
+-                        const int64_t rows = g.scale_rows[ip][k];
+-                        const size_t scale_size = rows*sizeof(float);
+-                        ggml_backend_tensor_set_async(backend, scale_bank, l.scales[ip][k].data(), (size_t) slot*scale_size, (size_t) count*scale_size);
+-                        group_bytes += (size_t) count*scale_size;
+-                    }
+-                }
+-            }
+-            // one use per expert: crf = 1, class 0, without advancing the clocks
+-            for (int32_t e = 0; e < count; ++e) {
+-                const int32_t s = slot + e;
+                 const int32_t key = g.lru.make_key(il, e);
+                 g.lru.use(il, key);
+-                g.lru.key_of[s] = key;
+-                g.lru.slot_map[il][e] = s;
+-                g.lru.move(s, g.lru.class_of(key));
++                g.lru.key_of[slot] = key;
++                g.lru.slot_map[il][e] = slot;
++                g.lru.move(slot, g.lru.class_of(key));
+                 g.lru.n_filled++;
++                std::fprintf(dump, "%d %d %d\n", il, slot, e);
++                slot++;
+             }
+-            slot += count;
++            ggml_backend_synchronize(backend);
++            // Keep file pages available for future expert requests.
++            for (int32_t e : moe_place::lists().at(il)) {
++                for (const ggml_tensor * w : l.experts) {
++                    const uintptr_t a = ((uintptr_t) w->data + e*w->nb[2] + 4095)/4096*4096, z = ((uintptr_t) w->data + (e + 1)*w->nb[2])/4096*4096;
++                    (void) a; (void) z;
++                }
++            }
+         }
++        GGML_ASSERT(slot == g.n_slots && g.lru.n_filled == g.n_slots);
++        std::fclose(dump);
+         ggml_backend_synchronize(backend);
+         g.dev.host_newer = true;
+         return group_bytes;
+@@ -3248,6 +3418,12 @@
+ }
+
+ bool llama_moe_cache::upload_experts(const ggml_tensor * w, ggml_tensor * dst, size_t offset, size_t size) {
++    if (pimpl->own.all.count(w)) {
++        pimpl->own_parts.clear();
++        pimpl->own.split(w, offset, size, pimpl->own_parts);
++        for (const auto & p : pimpl->own_parts) pimpl->own_copies.push_back({ dst, p });
++        return true;
++    }
+     if (!pimpl->reader || pimpl->pins.has(w)) {
+         return false;
+     }
+@@ -3256,6 +3432,10 @@
+ }
+
+ void llama_moe_cache::flush_uploads(ggml_backend_t backend) {
++    for (const auto & c : pimpl->own_copies) {
++        ggml_backend_tensor_set_async(backend, c.dst, c.part.src, c.part.offs, c.part.size);
++    }
++    pimpl->own_copies.clear();
+     if (!pimpl->uploads.empty()) {
+         pimpl->reader->upload(backend, pimpl->uploads);
+         pimpl->uploads.clear();
