@@ -13,7 +13,7 @@
 
 ## News
 
-- **Preview** · With [**WoI-RUA**](#woi-series), we keep just **one-third** of DeepSeek V4.1 Flash’s experts and run the 1-bit model locally on a **single RTX 5090**, while its RoboTwin success rate drops by only **1.6 percentage points**.
+- **Dec 2026** · With [**WoI-RUA**](#woi-series), we keep just **one-third** of DeepSeek V4.1 Flash’s experts and run the 1-bit model locally on a **single RTX 5090**, while its RoboTwin success rate drops by only **1.6 percentage points**.
 - **Dec 2026** · [**USDCraft v2**](https://github.com/NVlabs/USDCraft/tree/v2) adds cloth, soft solids, inflatables, cables, and liquids, along with PhysX action tests.
 - **Oct 2026** · [**USDCraft v1**](https://github.com/NVlabs/USDCraft/tree/v1) uses AI to generate and reconstruct articulated objects as Python programs.
 
@@ -61,13 +61,13 @@
   <img src="docs/images/woi-rua.png" align="left" width="410" alt="In DeepSeek V4.1 Flash, 128 of 384 experts account for 85.8% of expert selections during robot tasks">
 </a>
 
-<p><a href="https://github.com/NVlabs/USDCraft/tree/woi-rua" title="WoI-RUA code"><strong>WoI-RUA</strong></a> &nbsp; <code>Unreleased</code><br>
+<p><a href="https://github.com/NVlabs/USDCraft/tree/woi-rua" title="WoI-RUA code"><strong>WoI-RUA</strong></a> &nbsp; <code>Technical&nbsp;Report&nbsp;2026</code><br>
 <a href="https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf"><strong>The Weight of Intelligence:<br>How Many Experts Does a Robot Need?</strong></a></p>
 <p>
   <a href="https://nvlabs.github.io/USDCraft/woi-rua/"><strong>Website</strong></a> ·
   <a href="https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf"><strong>Paper</strong></a>
 </p>
-<p>We found that all six MoE models could control robots with half their experts or fewer, without retraining. The same experts also worked in a second simulator.</p>
+<p>We found that all six MoE models could control robots with half their experts or fewer, without retraining.</p>
 
 <br clear="both">
 
