@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Weight of Intelligence: How Many Experts Does a Robot Need?</title>
+<meta name="description" content="Large models are needed for training, not for deployment. A technical report on deleting the experts of mixture-of-experts language models that a robot does not need.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<style>
+:root{color-scheme:light;--bg:#f7f7f2;--ink:#111;--soft:#555;--line:#dcdcd3;--panel:#fff;--band:#eeefe6;--green:#76b900;--deep:#4a7a00;--grey:#b4b6b0}
+*{box-sizing:border-box;min-width:0}
+html{font-size:clamp(17px,.5vw + 10.4px,20px);scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.6 "Hanken Grotesk","Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+.in{width:min(100%,84vw + 80px,1600px);margin:0 auto;padding:0 clamp(20px,2.2vw,40px)}
+nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:3;font-size:0.882rem}
+nav .in{display:flex;gap:24px;align-items:center;height:56px;overflow-x:auto;white-space:nowrap}
+nav b{margin-right:auto}
+a{color:var(--deep)}nav a{color:var(--soft);text-decoration:none;padding:12px 0}nav a:hover{color:var(--ink)}
+a:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+header.in{padding-top:72px;padding-bottom:8px;text-align:center}
+h1,h2,h3{font-family:"Source Serif 4",Charter,Georgia,serif;font-weight:600;text-wrap:balance}
+h1{font-size:clamp(34px,4.3vw,76px);line-height:1.1;letter-spacing:-.018em;margin:0 auto 26px;max-width:18em}
+header p{margin:0}header span+span{margin-left:28px}header span{white-space:nowrap}
+.who{font-size:1.118rem;font-weight:600;margin-bottom:6px}.org{font-size:1rem}.role{color:var(--soft);font-size:0.853rem;margin-top:4px}.role sup+sup,.role sup:nth-of-type(2){margin-left:18px}
+.links{display:flex;justify-content:center;gap:10px;margin-top:24px}.links>*{display:inline-flex;gap:7px;align-items:center;min-height:44px;padding:0 20px;border:1px solid var(--line);font-weight:600;font-size:0.912rem;margin:0!important;color:var(--soft)}.links a{background:var(--ink);border-color:var(--ink);color:#fff;text-decoration:none}.links small{font-weight:400}
+.mid{text-align:center}.slim{max-width:62rem;padding-top:44px;padding-bottom:8px}.slim h2{text-align:center;font-size:1.412rem}.slim p{margin:0 0 14px;font-size:1.059rem;line-height:1.62}
+.main{padding-top:36px;padding-bottom:60px}.main .cap{max-width:62rem;margin:22px auto 0}
+.hero{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,1fr);gap:clamp(28px,3vw,56px);align-items:center;background:var(--panel);padding:36px 40px}
+.steps{list-style:none;counter-reset:s;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;margin:26px 0 34px;padding:0}.steps li{counter-increment:s;margin:0;border-top:2px solid var(--ink);padding-top:14px}.steps h3::before{content:counter(s) ". "}.steps h3{font-size:1.353rem;margin:0 0 8px}.steps p{margin:0}
+#use{display:block;width:100%;height:auto;touch-action:pan-y}.plot h4{margin:0;font-size:.95rem}.plot h4{margin-bottom:16px}#use text{font-size:15px;paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round}#use .v{font-size:15.5px}#use .big{font-size:22px;font-weight:700}#use .in-arrow{fill:#111;font-weight:600;stroke:none}
+.cap{color:var(--soft);font-size:0.824rem;line-height:1.5;margin:10px 0 0}
+dl{margin:0;display:grid;gap:clamp(14px,1.3vw,24px)}dl div{border-top:1px solid var(--line);padding-top:14px}
+dt{font-size:.95rem;font-weight:600}dd{margin:0;font-size:clamp(2.1rem,2.9vw,3rem);font-weight:700;line-height:1.2;letter-spacing:-.025em;white-space:nowrap;color:#8a8d85}dd b{color:var(--deep)}
+dd sup{font-size:.5em}dd small{font-size:.5em;font-weight:600;letter-spacing:0;color:var(--deep);margin-left:.25em}
+h2{font-size:1.882rem;line-height:1.15;letter-spacing:-.012em;margin:0 0 16px}
+section{padding:52px 0}
+.tint{background:var(--band)}
+.slim .cap{font-size:.824rem;line-height:1.5}#videos{padding-top:12px;padding-bottom:64px}.clips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-top:26px}figure{margin:0}.clips h3{font-size:1.059rem;min-height:2.4em;margin:0 0 10px;display:flex;align-items:end}
+.clip{position:relative;margin-bottom:10px}.clip video{cursor:pointer;display:block;width:100%;height:auto;background:#222}.clip span{position:absolute;left:0;top:0;background:#111;color:#fff;font-size:0.824rem;font-weight:600;padding:4px 10px}.clip.p span{background:var(--green);color:#111}
+.note{max-width:62rem;margin:12px auto 0}.real{margin-top:64px}.real-rate{width:100%;margin:6px 0 14px}.clip i{position:absolute;right:0;top:0;background:var(--green);color:#111;font-style:normal;font-size:0.824rem;font-weight:600;padding:4px 10px}.time{margin:-2px 0 18px;font-size:0.882rem;color:var(--soft)}.time b{color:var(--ink)}
+article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(32px,4.5vw,88px);align-items:center;padding:clamp(36px,3.4vw,60px) 0;border-top:1px solid var(--line)}
+
+.n{display:inline-grid;place-content:center;width:32px;height:32px;background:var(--green);font-weight:700;font-size:0.941rem;margin-bottom:14px}
+h3{font-size:1.529rem;line-height:1.2;letter-spacing:-.01em;margin:0 0 12px}
+article p{margin:0 0 12px;max-width:40em}
+.chart{background:var(--panel);padding:22px 24px 18px}
+.tint .chart{background:#fff}
+.chart h4{margin:0 0 14px;font-size:0.882rem;line-height:1.35}
+svg text{font-family:inherit;font-size:12.5px;fill:var(--soft)}svg .v{fill:var(--ink);font-weight:600;font-size:13.5px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 3.1rem;gap:8px;align-items:center;margin:0 0 3px;font-size:0.882rem;font-weight:600;font-variant-numeric:tabular-nums}
+.bar i{display:block;height:1.18rem;border-radius:0 3px 3px 0;background:var(--grey)}.bar.p i{background:var(--green)}
+.lab{font-size:0.882rem;margin:14px 0 5px}.lab:first-of-type{margin-top:0}.lab span{color:var(--soft)}
+.gpu{font-size:.882rem;font-weight:700;margin:18px 0 10px;padding-top:14px;border-top:1px solid var(--line)}.gpu:first-child{margin-top:0;border-top:0;padding-top:0}.gpu span{color:var(--soft);font-weight:400}
+.rate{margin-bottom:15px}.rate p{margin:0 0 5px;font-size:.882rem;font-weight:600}.rate div{display:grid;grid-template-columns:6.6rem minmax(0,1fr) 6rem 2.6rem;align-items:center;column-gap:10px;margin-bottom:5px}.rate span{font-size:.8rem;color:var(--soft)}.rate i{height:1.05rem;border-radius:0 3px 3px 0;background:var(--grey)}.rate.p i{background:var(--green)}.rate .t i{opacity:.55}.rate b{font-size:1.06rem;line-height:1;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.rate b small{font-size:.76rem;font-weight:400;color:var(--soft)}.rate em{font-style:normal;font-size:.8rem;color:var(--soft);text-align:right}
+.key{display:flex;gap:18px;font-size:0.824rem;color:var(--soft);margin:0 0 12px}.key i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;background:var(--grey)}.key .p i{background:var(--green)}.key b{color:var(--ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:0.912rem;line-height:1.4;font-variant-numeric:tabular-nums}
+th,td{padding:10px 0 10px 16px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+.name{text-align:left;padding-left:0}.pair td{border-bottom:0;padding-bottom:3px}.pair+tr td{padding-top:3px}
+thead th{border-bottom:1.5px solid var(--ink)}thead .top th{border-bottom:0;padding-bottom:0}
+.bib{position:relative;background:#fff;border:1px solid var(--line)}pre{margin:0;padding:22px 24px;overflow-x:auto;font:.88rem/1.6 ui-monospace,Menlo,Consolas,monospace}
+#copy{position:absolute;top:10px;right:10px}button{min-height:44px;padding:0 18px;border:0;background:var(--green);color:#111;font:600 .88rem "Hanken Grotesk",Arial,sans-serif;cursor:pointer}button:hover{background:#86cc0d}button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.left{text-align:left}.more{margin-top:4px;position:relative}.more th,.more td{padding-left:10px;padding-right:10px;text-align:center}.more .left{text-align:left}.more .name{padding-left:0;text-align:left}.more [rowspan]{width:1%}
+thead .top th[rowspan]{border-bottom:1.5px solid var(--ink);padding-bottom:10px;vertical-align:bottom}.top .g{text-align:center}.g span{display:block;border-bottom:1px solid #b9bbb4;padding-bottom:6px}
+.m{position:absolute;font-style:normal}.ga{display:inline-block;min-width:3ch;text-align:right}.gc{display:inline-block;min-width:10.5ch;text-align:left}.z{visibility:hidden}
+.setup{columns:2;column-gap:clamp(32px,4vw,72px);margin-top:14px}.setup li{break-inside:avoid}
+ul{padding-left:20px;margin:0}li{margin:0 0 10px}
+@media(max-width:1060px){.hero{grid-template-columns:minmax(0,1fr)}dl{grid-template-columns:repeat(2,minmax(0,1fr))}dd{font-size:1.75rem}table{font-size:0.824rem}th,td{padding-left:10px}}
+@media(max-width:760px){pre{font-size:0.765rem;padding:66px 16px 18px}body{font-size:0.941rem}header.in{padding-top:44px}header span+span{margin-left:0}.who span,.org span{display:inline-block;margin:0 7px!important}.hero{padding:20px 14px}dl{grid-template-columns:minmax(0,1fr)}dd{font-size:2.1rem}#use text{font-size:20px}#use .v{font-size:20px}#use .big{font-size:25px}#use .in-arrow{font-size:17.5px}.slim p{font-size:1rem}.links>*{padding:0 14px}.setup{columns:1}.hero,article,.steps{grid-template-columns:minmax(0,1fr);gap:26px}.clips{grid-template-columns:minmax(0,1fr);gap:30px}.clips h3{min-height:0}section{padding:40px 0}h2{font-size:1.588rem}h3{font-size:1.294rem}.chart{padding:18px 16px 14px}nav b{display:none}table{font-size:0.824rem}.scroll .name{position:sticky;left:0;min-width:116px;white-space:normal;background:var(--bg)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+#models{display:block}
+.two{display:grid;gap:clamp(20px,2.4vw,40px);grid-template-columns:repeat(2,minmax(0,1fr));margin:20px 0 28px}.points{margin:0;padding-left:1.4em}.points li{margin:0 0 12px;padding-left:.3em}.points li::marker{font-weight:700}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.more .top [rowspan]{width:auto}.more .top .name{width:1%}@media(max-width:1280px){.more table{font-size:.8rem}.more th,.more td{padding-left:6px;padding-right:6px}}.more .pair td[rowspan]{width:auto;vertical-align:middle;border-bottom:1px solid var(--line);padding-top:10px;padding-bottom:10px}.d{display:inline-block;min-width:5.6ch;text-align:right;color:var(--green);font-weight:700}
+u{text-decoration-line:underline;text-decoration-thickness:.06em;text-underline-offset:.12em}
+</style>
+</head>
+<body>
+<nav><div class="in"><b style="color:#000">NVIDIA</b><a href="#abstract">Abstract</a><a href="#videos">Videos</a><a href="#method">Method</a><a href="#findings">Findings</a><a href="#cite">Cite</a></div></nav>
+
+<header class="in">
+<h1>The Weight of Intelligence:<br>How Many Experts Does a Robot Need?</h1>
+<p class="who"><span>Zaijia Yang</span><span>Chuanrui Zhang<sup>†</sup></span><span>Dikai Liu</span><span>Lu Shi</span><span>Ruihua Zhang</span><span>Duomin Wang</span><span>Ziwei Wang<sup>‡</sup></span></p>
+<p class="org"><span>NVIDIA</span><span>Nanyang Technological University</span></p>
+<p class="role"><sup>†</sup>Project lead <sup>‡</sup>Corresponding author</p>
+<p class="links"><a href="https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf">Paper</a><a href="https://github.com/NVlabs/USDCraft/tree/woi-rua">Code</a><a href="#cite">Cite</a></p>
+</header>
+
+<section id="abstract" class="in slim">
+<h2>Abstract</h2>
+<p>Large language models (LLMs) are a promising path to general robots: as robot-use agents (RUAs), they take on new tasks without any robot-specific training. The capable ones, however, are very large. DeepSeek V4.1 Flash 1214 has 763 billion parameters, and even its 1-bit version needs 140&nbsp;GB of GPU memory, too much for a workstation GPU. We argue that this size is needed for training, not for deployment: once a large model is trained well, a single task such as operating a robot uses only a part of it, and the rest can be deleted. We test this on Mixture-of-Experts (MoE) models. We record which experts a model selects while it controls a robot, and delete the rarely selected ones without any retraining. We call the pruned model <em>WoI-RUA</em>: the Weight of Intelligence (WoI) model for robot-use agents.</p>
+<p><b>Without two thirds of its experts, DeepSeek operates the robot almost as well as before</b>: its success rate over 500 simulated episodes goes from 57.6% to 56.0%. It now needs only 51&nbsp;GB of GPU memory. Across six open models and more than 10,000 simulated episodes, at least half of the experts can be deleted. The pruned DeepSeek also works in another simulator and on a real robot. Finally, the pruned 1-bit DeepSeek runs on a single 32&nbsp;GB RTX 5090 at 60 tokens per second, which brings large models within reach as local robot-use agents.</p>
+</section>
+
+<section class="in main">
+<div class="hero" id="fig1">
+<div class="plot"><h4>Usage of the 384 MoE experts in a layer, in robot tasks</h4>
+<svg id="use" viewBox="0 0 760 388" role="img" aria-label="Bars of usage, 32 experts each, from the most used to the least used. The first four bars, the 128 experts we keep, make 85.8 percent of all use. The other eight bars, the 256 experts we delete, make 14.2 percent."></svg></div>
+<dl>
+<div><dt>RoboTwin success rate</dt><dd>57.6 → <b>56.0</b><small>%</small></dd></div>
+<div><dt>LIBERO-Pro success rate</dt><dd>60.3 → <b>58.5</b><small>%</small></dd></div>
+<div><dt>Real robot success rate</dt><dd>66.7 → <b>66.7</b><small>%</small></dd></div>
+<div><dt>GPU memory</dt><dd>140 → <b>51</b><small>GB</small></dd></div>
+</dl>
+</div>
+<p class="cap mid"><b>Figure 1. A third of the experts does most of the work.</b> Left: expert usage in DeepSeek, 32 experts per bar. Right: before and after deletion.<br>GPU memory counts the weights only; a 111&nbsp;GB memory table stays outside the GPU.</p>
+</section>
+
+<section id="videos" class="in">
+<h2 class="mid">In simulation, same scene before and after pruning</h2>
+<div class="clips"><figure><h3>Put the burger and the fries on the tray</h3>
+<div class="clip"><video src="videos/burger-full.mp4" poster="videos/burger-full.jpg" width="640" height="480" muted playsinline preload="metadata" aria-label="Put the burger and the fries on the tray, base model, success"></video><i>Success</i><span>Base, 384 experts</span></div>
+<div class="clip p"><video src="videos/burger-pruned.mp4" poster="videos/burger-pruned.jpg" width="640" height="480" muted playsinline preload="metadata" aria-label="Put the burger and the fries on the tray, pruned model, success"></video><i>Success</i><span>Pruned, 128 experts</span></div></figure><figure><h3>Put both cans into the box</h3>
+<div class="clip"><video src="videos/cans-full.mp4" poster="videos/cans-full.jpg" width="640" height="480" muted playsinline preload="metadata" aria-label="Put both cans into the box, base model, success"></video><i>Success</i><span>Base, 384 experts</span></div>
+<div class="clip p"><video src="videos/cans-pruned.mp4" poster="videos/cans-pruned.jpg" width="640" height="480" muted playsinline preload="metadata" aria-label="Put both cans into the box, pruned model, success"></video><i>Success</i><span>Pruned, 128 experts</span></div></figure><figure><h3>Open the drawer and put the object in</h3>
+<div class="clip"><video src="videos/cabinet-full.mp4" poster="videos/cabinet-full.jpg" width="640" height="480" muted playsinline preload="metadata" aria-label="Open the drawer and put the object in, base model, success"></video><i>Success</i><span>Base, 384 experts</span></div>
+<div class="clip p"><video src="videos/cabinet-pruned.mp4" poster="videos/cabinet-pruned.jpg" width="640" height="480" muted playsinline preload="metadata" aria-label="Open the drawer and put the object in, pruned model, success"></video><i>Success</i><span>Pruned, 128 experts</span></div></figure></div>
+<p class="cap mid note"><b>Figure 2.</b> DeepSeek in RoboTwin: three chosen scenes in which both versions succeed, with the thinking time cut.</p>
+<h2 class="mid real">On a real robot</h2>
+<div class="clips"><figure><h3>Stack the red block on the green block</h3>
+<div class="clip"><video src="videos/real-stack-full.mp4" poster="videos/real-stack-full.jpg" width="960" height="540" muted playsinline preload="metadata" aria-label="Real robot: stack the red block on the green block, base model, success"></video><i>Success</i><span>Base, 384 experts</span></div><p class="time">Thinking <b>343 s</b>, moving <b>36 s</b></p>
+<div class="clip p"><video src="videos/real-stack-pruned.mp4" poster="videos/real-stack-pruned.jpg" width="960" height="540" muted playsinline preload="metadata" aria-label="Real robot: stack the red block on the green block, pruned model, success"></video><i>Success</i><span>Pruned, 128 experts</span></div><p class="time">Thinking <b>353 s</b>, moving <b>31 s</b></p></figure><figure><h3>Put the bread on the plate</h3>
+<div class="clip"><video src="videos/real-bread-full.mp4" poster="videos/real-bread-full.jpg" width="960" height="540" muted playsinline preload="metadata" aria-label="Real robot: put the bread on the plate, base model, success"></video><i>Success</i><span>Base, 384 experts</span></div><p class="time">Thinking <b>279 s</b>, moving <b>16 s</b></p>
+<div class="clip p"><video src="videos/real-bread-pruned.mp4" poster="videos/real-bread-pruned.jpg" width="960" height="540" muted playsinline preload="metadata" aria-label="Real robot: put the bread on the plate, pruned model, success"></video><i>Success</i><span>Pruned, 128 experts</span></div><p class="time">Thinking <b>106 s</b>, moving <b>18 s</b></p></figure><figure><h3>Put the red ring on a peg</h3>
+<div class="clip"><video src="videos/real-ring-full.mp4" poster="videos/real-ring-full.jpg" width="960" height="540" muted playsinline preload="metadata" aria-label="Real robot: put the red ring on a peg, base model, success"></video><i>Success</i><span>Base, 384 experts</span></div><p class="time">Thinking <b>925 s</b>, moving <b>17 s</b></p>
+<div class="clip p"><video src="videos/real-ring-pruned.mp4" poster="videos/real-ring-pruned.jpg" width="960" height="540" muted playsinline preload="metadata" aria-label="Real robot: put the red ring on a peg, pruned model, success"></video><i>Success</i><span>Pruned, 128 experts</span></div><p class="time">Thinking <b>499 s</b>, moving <b>13 s</b></p></figure></div>
+<p class="cap mid note"><b>Figure 3.</b> DeepSeek on a UR7e arm. Each video shows one chosen success, with the thinking time cut. The times below the videos are averages over ten episodes.</p>
+</section>
+
+<section id="method" class="tint"><div class="in">
+<h2 class="mid">Method</h2>
+<ol class="steps">
+<li><h3>Record</h3><p>We let the base model, with all its experts, control the robot as a robot-use agent (RUA): it writes code, and the code moves the robot. Over 150 episodes in the 50 RoboTwin tasks, we record which experts are selected in every layer.</p></li>
+<li><h3>Rank</h3><p>Some experts are used far more than others (<a href="#fig1">Figure 1</a>). We rank the experts of each layer by how often they are selected. Reading, thinking and writing code count equally, because code is only 7% of what DeepSeek processes, but it is what moves the robot.</p></li>
+<li><h3>Delete</h3><p>In every layer, we keep the experts at the top and delete the rest, without any retraining. DeepSeek keeps a third of its experts, and its GPU memory drops from 140&nbsp;GB to 51&nbsp;GB. Other models may need half.</p></li>
+</ol>
+</div></section>
+
+<section id="findings"><div class="in">
+<h2 class="mid">Findings</h2>
+
+<article><div><span class="n">1</span><h3>A third of the experts is enough for DeepSeek, fewer is not</h3>
+<p>The most used third of the experts, 128 of 384 per layer, receives 85.8% of all selections in DeepSeek. With only this third, the robot succeeds about as often as before.</p>
+<p>With fewer, success falls quickly. The top 64 experts still receive 69.6% of the selections, but success drops to 11.0%. With 32, the robot never succeeds.</p>
+</div>
+<div class="chart"><h4>DeepSeek success rate (%)</h4><svg id="cover" viewBox="0 0 440 222" role="img" aria-label="Success rate in RoboTwin by experts kept per layer: 57.6 percent with 384, 58.8 with 192, 56.0 with 128, 45.2 with 96, 10.8 with 64 and 0 with 32. They receive 100, 93.8, 85.8, 79.3, 69.6 and 53.2 percent of the selections."></svg></div></article>
+
+<article id="models"><div><span class="n">2</span><h3>The result holds across six open models and transfers to another benchmark</h3></div>
+<div class="two"><div class="chart"><h4>RoboTwin success rate (%), 50 tasks × 10 episodes</h4><p class="key"><span><i></i>Base</span><span class="p"><i></i>Pruned, with the share of experts kept</span></p><div id="six"></div></div>
+<div class="chart"><h4>LIBERO-Pro success rate (%), 80 tasks × 5 episodes</h4><p class="key"><span><i></i>Base</span><span class="p"><i></i><b>Pruned, with the same experts as in RoboTwin</b></span></p><div id="six-libero"></div></div></div>
+<ol class="points">
+<li><b>All six models show the same pattern.</b> We repeat the procedure on five more open models, from five other developers and with different architectures. In all six, half or more of the experts can be deleted.</li>
+<li><b>How many experts can go depends on the model.</b> In RoboTwin, DeepSeek and Nemotron keep only a third and lose less than 2 points. MiniMax and GLM need half. Qwen and Ling lie in between: they lose 10 to 11 points with a third, but less than 4 with half.</li>
+<li><b>The selected experts transfer to LIBERO-Pro.</b> It has other tasks and another simulator, but we keep the experts selected on RoboTwin. With half of all experts, or a third in DeepSeek and Nemotron, five of the six models stay within 3 points of their base model. Ling loses 6.</li>
+</ol></article>
+<div class="scroll more"><table>
+<thead><tr class="top"><th class="name" rowspan="2">Model</th><th rowspan="2">Parameters (B)</th><th class="left" rowspan="2">Version</th><th class="wide" rowspan="2">Experts, base → pruned<br>(GPU memory, GB)</th><th rowspan="2">Kept</th><th class="g" colspan="2"><span>RoboTwin (%)</span></th><th class="g" colspan="2"><span>LIBERO-Pro (%)</span></th></tr>
+<tr><th>Base</th><th>Pruned</th><th>Base</th><th>Pruned</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+<p class="cap" style="margin-bottom:44px"><b>Table 1. The six models before and after pruning.</b> With 1/3 kept, MiniMax and GLM were stopped after 51 and 141 RoboTwin episodes; their base covers the same episodes.</p>
+<article><div><span class="n">3</span><h3>A few dozen episodes are enough to select the experts</h3>
+<p>We select the experts again, on only 50 or 25 RoboTwin episodes instead of 150. Almost all of them stay the same, and the robot succeeds as often. Selecting them on LIBERO-Pro works as well.</p></div>
+<div class="chart"><h4>DeepSeek success rate on RoboTwin (%), by selection data</h4><div id="few"></div></div></article>
+
+<article><div><span class="n">4</span><h3>The smaller model runs on one GPU, and faster</h3>
+<p><b>RTX PRO 6000 (96&nbsp;GB).</b> With 128 instead of 384 experts per layer, all experts of DeepSeek fit on the GPU. An episode takes 181 seconds instead of 326. The base model is slower although it keeps even more experts on this GPU, 247 per layer, because the rest run on the CPU.</p>
+<p><b>RTX 5090 (32&nbsp;GB).</b> Here, even the 128 experts do not all fit. The most used ones stay on the GPU, and the others are copied in from RAM when they are selected. Even so, the pruned model writes 60 tokens per second here, as many as the base model on the larger card. It also completed 10 episodes in the simulator with this setup.</p></div>
+<div class="chart"><h4>Speed of DeepSeek on one GPU</h4><div id="speed"></div>
+<p class="cap">Time per episode is the average of five runs of a single RoboTwin task, “place empty cup”, and shorter is better. Writing speed is measured on a replay of the same three episodes. By default, the model is split between GPU and CPU by layer.</p></div></article>
+<article><div><span class="n">5</span><h3>It also works on a real robot, and overthinks less often</h3>
+<p>We run both models on a real robot arm. The pruned model keeps the experts selected on RoboTwin; nothing is selected again for the real robot. Both succeed in 20 of 30 episodes.</p>
+<p><b>The base model overthinks more often.</b> In RoboTwin, it writes more than 100,000 tokens in 69 of 500 episodes, the pruned model in 33. On the real robot, it once held the ring above the peg and then began to doubt the position of the peg, since its two cameras disagreed by up to about 1 cm. It kept measuring for 13 minutes, until we stopped the episode.</p>
+<p>We do not know why the pruned model overthinks less. Some of the deleted experts may contribute to caution. If so, a pruned model could also be less safe.</p></div>
+<div class="chart"><h4>Real robot, successful episodes</h4><table class="real-rate"><thead><tr><th class="name">Task</th><th>Base, 384</th><th>Pruned, 128</th></tr></thead><tbody><tr><td class="name">Stack the blocks</td><td>9/10</td><td>8/10</td></tr><tr><td class="name">Bread on the plate</td><td>10/10</td><td>10/10</td></tr><tr><td class="name">Ring on a peg</td><td>1/10</td><td>2/10</td></tr><tr><td class="name">All</td><td>20/30</td><td>20/30</td></tr></tbody></table></div></article>
+</div></section>
+
+<section id="cite" class="tint"><div class="in slim" style="padding-top:0">
+<h2>Cite this work</h2>
+<div class="bib"><button id="copy" type="button">Copy</button>
+<pre id="bibtex">@misc{woi2026,
+  title        = {The Weight of Intelligence: How Many Experts Does a Robot Need?},
+  author       = {Yang, Zaijia and Zhang, Chuanrui and Liu, Dikai and Shi, Lu and
+                  Zhang, Ruihua and Wang, Duomin and Wang, Ziwei},
+  year         = {2026},
+  howpublished = {\url{https://nvlabs.github.io/USDCraft/woi-rua}},
+  note         = {Technical report}
+}</pre></div>
+</div></section>
+<script>
+{
+const share = [6.4,10.9,14.4,17.4,20.2,22.6,24.8,26.8,28.7,30.4,32.1,33.6,35.0,36.4,37.7,38.9,40.1,41.2,42.2,43.3,44.2,45.2,46.1,47.0,47.8,48.7,49.5,50.3,51.0,51.8,52.5,53.2,53.9,54.6,55.3,55.9,56.5,57.1,57.7,58.3,58.9,59.5,60.0,60.6,61.1,61.6,62.2,62.7,63.1,63.6,64.1,64.6,65.0,65.5,65.9,66.4,66.8,67.2,67.6,68.0,68.4,68.8,69.2,69.6,69.9,70.3,70.7,71.0,71.4,71.7,72.1,72.4,72.7,73.1,73.4,73.7,74.0,74.3,74.6,74.9,75.2,75.5,75.8,76.1,76.4,76.7,76.9,77.2,77.5,77.8,78.0,78.3,78.5,78.8,79.0,79.3,79.5,79.8,80.0,80.2,80.5,80.7,80.9,81.1,81.4,81.6,81.8,82.0,82.2,82.4,82.6,82.8,83.0,83.2,83.4,83.6,83.8,84.0,84.2,84.4,84.6,84.8,84.9,85.1,85.3,85.5,85.6,85.8,86.0,86.2,86.3,86.5,86.6,86.8,87.0,87.1,87.3,87.4,87.6,87.7,87.9,88.0,88.2,88.3,88.5,88.6,88.8,88.9,89.0,89.2,89.3,89.4,89.6,89.7,89.8,90.0,90.1,90.2,90.3,90.5,90.6,90.7,90.8,90.9,91.0,91.2,91.3,91.4,91.5,91.6,91.7,91.8,91.9,92.0,92.1,92.2,92.4,92.5,92.6,92.7,92.8,92.9,92.9,93.0,93.1,93.2,93.3,93.4,93.5,93.6,93.7,93.8,93.9,94.0,94.0,94.1,94.2,94.3,94.4,94.5,94.5,94.6,94.7,94.8,94.9,94.9,95.0,95.1,95.2,95.2,95.3,95.4,95.5,95.5,95.6,95.7,95.7,95.8,95.9,95.9,96.0,96.1,96.1,96.2,96.3,96.3,96.4,96.4,96.5,96.6,96.6,96.7,96.7,96.8,96.9,96.9,97.0,97.0,97.1,97.1,97.2,97.2,97.3,97.3,97.4,97.4,97.5,97.5,97.6,97.6,97.7,97.7,97.8,97.8,97.8,97.9,97.9,98.0,98.0,98.1,98.1,98.1,98.2,98.2,98.3,98.3,98.3,98.4,98.4,98.4,98.5,98.5,98.5,98.6,98.6,98.6,98.7,98.7,98.7,98.8,98.8,98.8,98.9,98.9,98.9,98.9,99.0,99.0,99.0,99.0,99.1,99.1,99.1,99.1,99.2,99.2,99.2,99.2,99.3,99.3,99.3,99.3,99.3,99.4,99.4,99.4,99.4,99.4,99.5,99.5,99.5,99.5,99.5,99.5,99.6,99.6,99.6,99.6,99.6,99.6,99.6,99.7,99.7,99.7,99.7,99.7,99.7,99.7,99.7,99.8,99.8,99.8,99.8,99.8,99.8,99.8,99.8,99.8,99.8,99.9,99.9,99.9,99.9,99.9,99.9,99.9,99.9,99.9,99.9,99.9,99.9,99.9,99.9,99.9,99.9,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100,100,100,100,100]
+const keep = [[384, 57.6], [192, 58.4], [128, 56], [96, 45.2], [64, 11], [32, 0]]
+const models = [
+  ['DeepSeek V4.1 Flash 1214', 'DeepSeek', 763, '1-bit UD-IQ1_M', '384 → 128', '140 → 51', 57.6, 56, 60.3, 58.5],
+  ['Nemotron 3.5 Super VL', 'NVIDIA', 120, '4-bit NVFP4', '512 → 171', '78 → 34', 19.8, 18.2, 9, 6.3],
+  ['Qwen3.8-Flash-Next', 'Alibaba', 180, '8-bit Q8_0', '512 → 171', '134 → 48', 41.2, 30, 27, 21.3, ['512 → 256', '134 → 70', 40.4, 29]],
+  ['MiniMax M3.1 Flash', 'MiniMax', 428, '4-bit NVFP4', '128 → 64†', '250 → 134', 36, 33.6, 20.3, 19],
+  ['GLM-5.3-Flash', 'Z.ai', 321, '8-bit Q8_0', '288 → 144†', '341 → 175', 29.4, 31, 17.5, 16.8],
+  ['Ling 3.3 Flash', 'Ant Group', 564, '8-bit FP8', '512 → 168', '567 → 198', 54.2, 44, 41.5, 33.8, ['512 → 256', '567 → 292', 50.4, 35.8]]]
+const pairs = [...document.querySelectorAll('.clips figure')].map(f => [...f.querySelectorAll('video')])
+let on = !matchMedia('(prefers-reduced-motion: reduce)').matches
+const run = p => p.forEach(v => on ? v.play().catch(() => {}) : v.pause())
+for (const p of pairs) for (const v of p) v.addEventListener('ended', () => { if (on && p.every(x => x.ended)) setTimeout(() => { p.forEach(x => x.currentTime = 0); run(p) }, 1200) })
+const seen = new IntersectionObserver(es => es.forEach(e => { const p = pairs.find(x => x[0].closest('figure') === e.target); if (e.isIntersecting) { if (!p.every(x => x.ended)) run(p) } else p.forEach(v => v.pause()) }), {threshold: .15})
+pairs.forEach(p => seen.observe(p[0].closest('figure')))
+for (const v of pairs.flat()) {
+  v.tabIndex = 0; v.title = 'Click to pause or play'
+  const turn = () => { on = !on; pairs.forEach(p => { if (on && p.every(x => x.ended)) p.forEach(x => x.currentTime = 0); const b = p[0].closest('figure').getBoundingClientRect(); if (!on || b.bottom > 0 && b.top < innerHeight) run(p) }) }
+  v.addEventListener('click', turn); v.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); turn() } })
+}
+const copy = document.getElementById('copy')
+copy.addEventListener('click', async () => {
+  const pre = document.getElementById('bibtex')
+  try { await navigator.clipboard.writeText(pre.textContent); copy.textContent = 'Copied' } catch { getSelection().selectAllChildren(pre); copy.textContent = 'Selected' }
+  setTimeout(() => copy.textContent = 'Copy', 1800)
+})
+const put = (id, html) => document.getElementById(id).innerHTML = html
+const show = v => v === null ? '–' : typeof v === 'number' ? v.toFixed(1) : v
+
+
+const bar = (v, max, pruned, text) => `<div class="bar${pruned ? ' p' : ''}"><i style="width:${100 * v / max}%"></i><span>${text ?? v.toFixed(1)}</span></div>`
+const pair = (label, a, b, max, ta, tb) => `<p class="lab">${label}</p>` + bar(a, max, 0, ta) + bar(b, max, 1, tb)
+const tagged = (v, tag) => `<div class="bar p"><i style="width:${100 * parseFloat(v) / 65}%;box-sizing:border-box;padding-left:8px;font-size:.76rem;line-height:1.18rem;font-style:normal;white-space:nowrap;color:var(--ink)">${tag}</i><span>${show(v)}</span></div>`
+const kept = (v, share) => tagged(v, share)
+put('few', '<p class="lab">Base model</p>' + bar(57.6, 65, 0) + [['RoboTwin, 50 tasks × 3 episodes', 56, 'reference'], ['RoboTwin, 50 tasks × 1 episode', 57.2, '98.1% same experts'], ['RoboTwin, 25 tasks × 1 episode', 55, '97.6% same experts'], ['LIBERO-Pro, 80 tasks × 3 episodes', 55.4, '96.5% same experts']].map(([name, v, tag]) => `<p class="lab">${name}</p>` + tagged(v, tag)).join(''))
+for (const [id, at, half] of [['six', 6, 2], ['six-libero', 8, 3]]) put(id, models.map(r => `<p class="lab">${r[0]}</p>` + bar(r[at], 65, 0) + kept(r[at + 1], r[4].includes('†') ? '1/2' : '1/3') + (r[10] ? kept(r[10][half], '1/2') : '')).join(''))
+{
+  const gpus = [['RTX PRO 6000', '96 GB', [['Base, 384 experts, default', 24.2, 0, 662], ['Base, 384 experts, most used on the GPU', 60.5, 0, 326], ['Pruned, 128 experts', 86.9, 1, 181]]], ['RTX 5090', '32 GB', [['Pruned, 128 experts', 59.9, 1, 274]]]]
+  const all = gpus.flatMap(g => g[2]), top = Math.max(...all.map(r => r[1])), slow = Math.max(...all.map(r => r[3] || 0))
+  put('speed', gpus.map(([gpu, gb, rows]) => `<p class="gpu">${gpu} <span>${gb}</span></p>` + rows.map(([name, v, pruned, task]) => `<div class="rate${pruned ? ' p' : ''}"><p>${name}</p>`
+    + `<div><span>Time per episode</span><i style="width:${100 * (task || 0) / slow}%"></i><b>${task} <small>s</small></b><em>${task === slow ? '1×' : (slow / task).toFixed(1) + '×'}</em></div>`
+    + `<div class="t"><span>Writing speed</span><i style="width:${100 * v / top}%"></i><b>${v.toFixed(1)} <small>token/s</small></b><em>${v === 24.2 ? '1×' : (v / 24.2).toFixed(1) + '×'}</em></div></div>`).join('')).join(''))
+}
+const cell = (v, i, span) => `<td${span ? ' rowspan="2"' : ''}${i ? i === 2 ? ' class="left"' : '' : ' class="name"'}>${i === 1 ? v : String(show(v)).replace(/^\d\./, '<span class="z">0</span>$&')}</td>`
+const sizes = (n, gb) => { const [a, b] = n.replace('†', '').split(' → '); return [`<span class="ga">${a}</span> → <span class="ga">${b}</span> <span class="gc">(${gb})</span>`, b / a > .4 ? '1/2' : '1/3'] }
+const third = {'MiniMax M3.1 Flash': ['128 → 43', '250 → 96', 0, null, 39.2], 'GLM-5.3-Flash': ['288 → 96', '341 → 120', 9.2, null, 31.9]}
+const change = (v, d) => v === null ? '–<span class="d"></span>' : v.toFixed(1) + `<span class="d">${(d < 0 ? '−' : '+') + Math.abs(d).toFixed(1)}</span>`
+put('rows', models.map(r => { const main = [r[4], r[5], r[7], r[9]], all = third[r[0]] ? [third[r[0]], main] : r[10] ? [main, r[10]] : [main]
+  const two = all.length > 1, split = two && all[0][4] !== undefined
+  return all.map(([n, gb, robo, libero, base = r[6]], i) => (two && !i ? '<tr class="pair">' : '<tr>') + [[r[0], two], [r[2], two], [r[3], two], ...sizes(n, gb).map(v => [v]), [base, two && !split], [change(robo, robo - base)], [r[8], two], [change(libero, libero - r[8])]]
+    .map(([v, span], c) => i && span ? '' : cell(v, c, span)).join('') + '</tr>').join('') }).join(''))
+
+const text = (x, y, s, more = '') => `<text x="${x}" y="${y}" ${more}>${s}</text>`, mid = 'text-anchor="middle"', bold = 'class="v"'
+{
+  const L = 58, B = 268, Y = v => B - v / 60 * 240, W = 50, bars = [53.23,16.34,9.71,6.53,4.64,3.33,2.41,1.7,1.1,0.64,0.3,0.07], x = i => L + 6 + i * 58
+  const side = (a, b, colour, big, small) => { const c = (x(a) + x(b) + W) / 2, y = B + 84
+    return `<text class="big" x="${c}" y="${y}" text-anchor="middle" style="fill:${colour}">${big}</text><text x="${c}" y="${y + 23}" text-anchor="middle" style="fill:${colour};font-weight:600">${small}</text>` }
+  put('use', [0, 20, 40, 60].map(v => `<line x1="${L}" x2="756" y1="${Y(v)}" y2="${Y(v)}" stroke="#000" stroke-opacity="${v ? .07 : .4}"/>` + text(L - 9, Y(v) + 5, v + '%', 'text-anchor="end"')).join('')
+    + `<text class="v" transform="translate(13 ${(B + Y(60)) / 2}) rotate(-90)" text-anchor="middle">Usage</text>`
+    + bars.map((v, i) => { const h = Math.max(B - Y(v), 1.5), c = Math.min(4, h); return `<path d="M${x(i)} ${B}v${c - h}q0 ${-c} ${c} ${-c}h${W - 2 * c}q${c} 0 ${c} ${c}v${h - c}z" fill="${i < 4 ? 'var(--green)' : '#b9bbb4'}"/>` + text(x(i) + W / 2, Y(v) - 8, v.toFixed(1) + '%', mid + (i < 4 ? ' ' + bold : '')) }).join('')
+    + `<defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="${x(0)}" x2="${x(11) + W}" y1="0" y2="0"><stop offset="0" stop-color="#76b900"/><stop offset=".3" stop-color="#76b900"/><stop offset=".55" stop-color="#a9b391"/><stop offset="1" stop-color="#b9bbb4"/></linearGradient></defs>`
+    + `<path d="M${x(0)} ${B + 12}L${x(11) + W - 20} ${B + 27}v-7l20 12l-20 12v-7L${x(0)} ${B + 52}z" fill="url(#fade)"/>`
+    + `<text class="in-arrow" x="${x(0) + 12}" y="${B + 37}">Experts ranked by usage</text>`
+    + `<line x1="${x(4) - 4}" x2="${x(4) - 4}" y1="${Y(43)}" y2="${B + 60}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 4"/><text class="v" x="${x(4) + 6}" y="${Y(43) + 12}">Cut after the top 128</text>`
+    + side(0, 3, 'var(--deep)', '128 experts kept', '85.8% of usage') + side(4, 11, '#74776f', '256 experts deleted', '14.2% of usage'))
+}
+{
+  const row = (name, at, B, rows = keep, step = 66) => { const Y = v => B - v / 75 * 120
+    return text(34, B - 138, name, bold) + [0, 25, 50, 75].map(v => `<line x1="34" x2="436" y1="${Y(v)}" y2="${Y(v)}" stroke="#000" stroke-opacity=".09"/>` + text(27, Y(v) + 4, v, 'text-anchor="end"')).join('')
+      + rows.map((r, i) => { const x = 46 + (step - 66) / 2 + i * step, v = r[at], h = parseFloat(v) ? B - Y(parseFloat(v)) : 0, c = r[0] === 384 ? 'var(--grey)' : r[0] === 128 ? 'var(--green)' : '#cddcab'
+        return `<rect x="${x}" y="${B - h}" width="46" height="${h}" fill="${c}"/>` + text(x + 23, B - h - 7, show(v), mid + ' ' + bold) + text(x + 23, B + 19, r[0], mid + ' ' + bold) }).join('') }
+  put('cover', row('RoboTwin, 50 tasks', 1, 156)
+    + keep.map(([k], i) => text(69 + i * 66, 192, (k === 384 ? 100 : share[k - 1].toFixed(1)) + '%', mid)).join('')
+    + text(235, 215, 'Experts kept per layer, and their share of selections', mid))
+}
+}
+</script>
+</body>
+</html>
