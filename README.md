@@ -61,12 +61,13 @@
   <img src="docs/images/woi-rua.png" align="left" width="410" alt="In DeepSeek V4.1 Flash, 128 of 384 experts account for 85.8% of expert selections during robot tasks">
 </a>
 
-<p><a href="https://github.com/NVlabs/USDCraft/tree/woi-rua" title="WoI-RUA code"><strong>WoI-RUA</strong></a> &nbsp; <code>Technical&nbsp;Report&nbsp;2026</code><br>
-<a href="https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf"><strong>The Weight of Intelligence:<br>How Many Experts Does a Robot Need?</strong></a></p>
+<p><a href="https://github.com/NVlabs/USDCraft/tree/woi-rua" title="WoI-RUA code"><strong>WoI-RUA</strong></a> &nbsp; <code>arXiv&nbsp;2026</code><br>
+<a href="https://arxiv.org/abs/2612.51082"><strong>The Weight of Intelligence:<br>How Many Experts Does a Robot Need?</strong></a></p>
 <p>
   <a href="https://nvlabs.github.io/USDCraft/woi-rua/"><strong>Website</strong></a> ·
-  <a href="https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf"><strong>Paper</strong></a> ·
-  <a href="https://github.com/NVlabs/USDCraft/tree/woi-rua"><strong>Code</strong></a>
+  <a href="https://arxiv.org/abs/2612.51082"><strong>Paper</strong></a> ·
+  <a href="https://github.com/NVlabs/USDCraft/tree/woi-rua"><strong>Code</strong></a> ·
+  <a href="https://github.com/NVlabs/USDCraft/blob/woi-rua/README.md#citation"><strong>Cite</strong></a>
 </p>
 <p>We found that all six MoE models could control robots with half their experts or fewer, without retraining.</p>
 
