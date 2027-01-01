@@ -1,6 +1,6 @@
 # WoI-RUA
 
-Code for [**The Weight of Intelligence: How Many Experts Does a Robot Need?**](https://github.com/NVlabs/USDCraft/blob/main/doc/woi-rua.pdf) · [Project website](https://nvlabs.github.io/USDCraft/woi-rua/)
+Code for [**The Weight of Intelligence: How Many Experts Does a Robot Need?**](https://arxiv.org/abs/2612.51082) · [Project website](https://nvlabs.github.io/USDCraft/woi-rua/)
 
 Download DeepSeek V4.1 Flash 1214, prune it using the [provided expert list](tools/experts_keep128.json), then use the [harness](harness/README.md) to evaluate the pruned model in RoboTwin. Pruning keeps **128 of 384 routed experts per layer** without retraining. The router selects six per token.
 
@@ -83,13 +83,13 @@ Our harness adapts [PyRUA-Lean](https://github.com/DAGroup-PKU/PyRUA-Lean) ([pap
 If you use this repository in your research, please cite our paper:
 
 ```bibtex
-@misc{woirua2026,
-  title        = {The Weight of Intelligence: How Many Experts Does a Robot Need?},
-  author       = {Yang, Zaijia and Zhang, Chuanrui and Liu, Dikai and Shi, Lu and
-                  Zhang, Ruihua and Wang, Duomin and Wang, Ziwei},
-  year         = {2026},
-  howpublished = {\url{https://github.com/NVlabs/USDCraft/tree/woi-rua}},
-  note         = {Technical report}
+@article{yang2026woirua,
+  title={The Weight of Intelligence: How Many Experts Does a Robot Need?},
+  author={Yang, Zaijia and Zhang, Chuanrui and Liu, Dikai and Shi, Lu and
+          Zhang, Ruihua and Wang, Duomin and Wang, Ziwei},
+  journal={arXiv preprint arXiv:2612.51082},
+  year={2026},
+  url={https://arxiv.org/abs/2612.51082}
 }
 ```
 
